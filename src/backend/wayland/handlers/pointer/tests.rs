@@ -4,7 +4,7 @@ use std::time::Instant;
 use crate::backend::wayland::session::driver;
 use crate::config::Config;
 use crate::draw::Shape;
-use crate::input::MouseButton;
+use crate::input::{MouseButton, Tool};
 use crate::session::SessionOptions;
 use crate::{session, test_temp};
 
@@ -189,6 +189,39 @@ fn early_ink_on_an_unloaded_per_output_session_is_kept_and_its_retry_backs_off()
     }
     let retry = fixture.state.session.pending_output_transition().unwrap();
     assert!(retry.retry_at > Instant::now());
+}
+
+#[test]
+fn fractional_pointer_motion_keeps_step_marker_preview_inside_its_damage() {
+    let mut fixture = HandlerFixture::new(Config::default());
+    let state = &mut fixture.state;
+    state.input_state.set_tool_override(Some(Tool::StepMarker));
+    state
+        .input_state
+        .on_mouse_press(MouseButton::Left, 600, 400);
+    let surface = state.surface.wl_surface().unwrap().clone();
+
+    for position in [(610.75, 401.25), (620.25, 402.75), (630.5, 403.5)] {
+        let event = PointerEvent {
+            surface: surface.clone(),
+            position,
+            kind: PointerEventKind::Motion { time: 1 },
+        };
+        let routed = state.route_input(&surface, position);
+        state.handle_pointer_motion(&fixture.conn, &event, routed);
+
+        let (x, y) = state.pointer.position();
+        let preview = state
+            .input_state
+            .provisional_tool_stroke(x, y)
+            .bounds_with(state.render.text_measurer())
+            .expect("dragging a step marker should produce a preview");
+        assert_eq!(
+            state.input_state.provisional_bounds(),
+            Some(preview),
+            "damage must cover the entire marker drawn at {position:?}"
+        );
+    }
 }
 
 #[test]
