@@ -1275,3 +1275,37 @@ fn test_rects_intersect(a: Rect, b: Rect) -> bool {
 
     !(a.x >= b_right || a_right <= b.x || a.y >= b_bottom || a_bottom <= b.y)
 }
+
+#[cfg(feature = "tablet-input")]
+#[test]
+fn panned_pressure_stroke_release_has_bounded_screen_damage() {
+    let mut state = create_test_input_state();
+    state.update_screen_dimensions(800, 600);
+    state.switch_board(crate::input::BOARD_ID_BLACKBOARD);
+    state.boards.active_frame_mut().set_view_offset(-62, 905);
+    state.set_tool_override(Some(Tool::Pen));
+    state.pending_onboarding_usage.first_stroke_done = true;
+    let _ = state.take_dirty_regions();
+    let measurer = TextMeasurer::default();
+
+    state.on_mouse_press(MouseButton::Left, 60, 1005);
+    for x in 61..=360 {
+        let thickness = if x < 180 { 4.0 } else { 10.0 };
+        state.set_pressure_thickness_for_active_tool_with(&measurer, thickness);
+        state.on_mouse_motion(x, 1005);
+    }
+    let _ = state.take_dirty_regions();
+    state.on_mouse_release(MouseButton::Left, 360, 1005);
+
+    assert!(matches!(
+        state.boards.active_frame().shapes[0].shape,
+        Shape::FreehandPressure { .. }
+    ));
+    assert!(state.dirty_tracker.has_only_screen_regions());
+    let damage = state.take_dirty_region_report();
+    assert_eq!(damage.full_reason, None);
+    assert!(damage.regions.len() <= 2);
+    for x in [122, 422] {
+        assert!(damage.regions.iter().any(|rect| rect.contains(x, 100)));
+    }
+}

@@ -310,7 +310,11 @@ impl WaylandState {
         self.input_state.render_laser_ink(ctx);
 
         let replay_ctx = eraser_ctx.replay_context();
-        let provisional = self.input_state.provisional_tool_stroke(mx, my);
+        // Use the same canvas coordinates as provisional damage tracking.
+        let (preview_x, preview_y) = self.input_state.canvas_pointer_position();
+        let provisional = self
+            .input_state
+            .provisional_tool_stroke(preview_x, preview_y);
         let provisional_points = provisional_point_count(&provisional);
         let provisional_start = perf.as_ref().map(|_| Instant::now());
         let (caches, measurer) = self.render.draw_text_parts_mut();
@@ -323,8 +327,8 @@ impl WaylandState {
             _ => self.input_state.render_provisional_shape_for_damage(
                 measurer,
                 &mut render,
-                mx,
-                my,
+                preview_x,
+                preview_y,
                 damage_world,
                 text_halo_enabled,
             ),

@@ -105,11 +105,8 @@ impl InputState {
             self.properties.mark_needs_refresh();
         }
         if let Some(rect) = rect {
-            if let Some(inflated) = rect.inflated(SELECTION_DAMAGE_PADDING) {
-                self.dirty_tracker.mark_rect(inflated);
-            } else {
-                self.dirty_tracker.mark_rect(rect);
-            }
+            let padded = rect.inflated(SELECTION_DAMAGE_PADDING).unwrap_or(rect);
+            self.mark_canvas_damage(padded);
         }
     }
 }

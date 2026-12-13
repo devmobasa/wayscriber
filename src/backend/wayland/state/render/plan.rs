@@ -121,7 +121,21 @@ pub(super) fn plan_frame(prepared: PreparedFrame) -> FramePlan {
         text_halo_enabled: inputs.text_halo_enabled,
         layer_cache_eligible: inputs.layer_cache_usable && !inputs.capture_picker_active,
     };
-    let world = if canvas.transform_active {
+    let world = if canvas.transform_active
+        && canvas.zoom_scale.is_none()
+        && prepared.full_damage_reason.is_none()
+    {
+        let (x, y) = (canvas.origin.0 as i32, canvas.origin.1 as i32);
+        prepared
+            .damage_screen
+            .iter()
+            .map(|rect| Rect {
+                x: rect.x.saturating_add(x),
+                y: rect.y.saturating_add(y),
+                ..*rect
+            })
+            .collect()
+    } else if canvas.transform_active {
         let zoom = canvas.zoom_scale.unwrap_or(1.0).max(f64::MIN_POSITIVE);
         let view_width = (f64::from(prepared.geometry.width) / zoom).ceil() as i32;
         let view_height = (f64::from(prepared.geometry.height) / zoom).ceil() as i32;

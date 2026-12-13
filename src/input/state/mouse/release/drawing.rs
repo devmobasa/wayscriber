@@ -184,22 +184,32 @@ pub(super) fn finish_drawing(
 
     if let Some((new_id, _snapshot)) = addition {
         state.invalidate_hit_cache_for_with(measurer, new_id);
-        if let Some(path_damage) = path_damage {
+        if state.board_view_offset() != (0.0, 0.0) {
+            // A pressure stroke can produce hundreds of overlapping rectangles.
+            // A single stroke footprint keeps that damage within the buffer
+            // tracker's rectangle budget and covers the raw preview as well.
+            state.clear_provisional_dirty();
+            if let Some(bounds) = bounds {
+                state.mark_canvas_damage(bounds);
+            }
+        } else if let Some(path_damage) = path_damage {
             let provisional_bounds = state.take_provisional_dirty_bounds();
             for region in path_damage {
-                state.dirty_tracker.mark_rect(region);
+                state.mark_canvas_damage(region);
             }
             // Only present when smoothing moved the path out from under what
             // the preview drew.
             for region in raw_preview_damage.into_iter().flatten() {
-                state.dirty_tracker.mark_rect(region);
+                state.mark_canvas_damage(region);
             }
-            if preserve_provisional_cleanup {
-                state.dirty_tracker.mark_optional_rect(provisional_bounds);
+            if preserve_provisional_cleanup && let Some(bounds) = provisional_bounds {
+                state.mark_canvas_damage(bounds);
             }
         } else {
             state.clear_provisional_dirty();
-            state.dirty_tracker.mark_optional_rect(bounds);
+            if let Some(bounds) = bounds {
+                state.mark_canvas_damage(bounds);
+            }
         }
         state.clear_selection_with(measurer);
         state.needs_redraw = true;

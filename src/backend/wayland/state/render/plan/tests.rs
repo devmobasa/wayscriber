@@ -41,15 +41,18 @@ fn untransformed_damage_preserves_screen_regions_and_scales_only_buffer_regions(
 }
 
 #[test]
-fn pan_uses_world_viewport_while_compositor_damage_stays_in_screen_space() {
+fn partial_damage_on_panned_board_translates_only_canvas_replay_bounds() {
     let mut input = prepared();
     input.canvas.transform_active = true;
-    input.canvas.origin = (-12.25, 8.75);
+    input.canvas.origin = (-12.0, 8.0);
     let plan = plan_frame(input);
-    assert_eq!(plan.damage.world, vec![rect(-13, 8, 101, 79)]);
+    assert_eq!(
+        plan.damage.world,
+        vec![rect(-9, 15, 11, 13), rect(58, 58, 9, 8)]
+    );
     assert_eq!(plan.damage.screen[0], rect(3, 7, 11, 13));
     assert_eq!(plan.damage.buffer[0], rect(6, 14, 22, 26));
-    assert_eq!(plan.canvas.origin, (-12.25, 8.75));
+    assert_eq!(plan.canvas.origin, (-12.0, 8.0));
 }
 
 #[test]
@@ -89,10 +92,11 @@ fn empty_damage_is_not_replaced_or_given_a_new_full_damage_reason() {
 }
 
 #[test]
-fn transformed_world_viewport_does_not_depend_on_screen_damage() {
+fn full_transformed_world_viewport_does_not_depend_on_screen_damage() {
     let mut input = prepared();
     input.damage_screen.clear();
     input.canvas.transform_active = true;
+    input.full_damage_reason = Some(FullDamageReason::BoardPan);
     let plan = plan_frame(input);
     assert_eq!(plan.damage.world, vec![rect(0, 0, 101, 79)]);
     assert!(plan.damage.screen.is_empty());

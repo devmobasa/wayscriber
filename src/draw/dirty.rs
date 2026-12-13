@@ -25,6 +25,7 @@ pub struct DirtyRegionReport {
 #[derive(Debug, Clone)]
 pub struct DirtyTracker {
     regions: Vec<Rect>,
+    has_unmapped_regions: bool,
     force_full: bool,
     force_full_reason: Option<DirtyFullReason>,
 }
@@ -41,6 +42,7 @@ impl DirtyTracker {
     pub fn new() -> Self {
         Self {
             regions: Vec::with_capacity(8), // Typical frame has 4-8 dirty regions
+            has_unmapped_regions: false,
             force_full: false,
             force_full_reason: None,
         }
@@ -63,10 +65,21 @@ impl DirtyTracker {
 
     /// Adds a dirty rectangle if the tracker is not already full.
     pub fn mark_rect(&mut self, rect: Rect) {
-        if !rect.is_valid() || self.force_full {
-            return;
+        if rect.is_valid() && !self.force_full {
+            self.has_unmapped_regions = true;
+            self.regions.push(rect);
         }
-        self.regions.push(rect);
+    }
+
+    /// Records bounds already mapped to the overlay's screen coordinates.
+    pub(crate) fn mark_screen_rect(&mut self, rect: Rect) {
+        if rect.is_valid() && !self.force_full {
+            self.regions.push(rect);
+        }
+    }
+
+    pub(crate) fn has_only_screen_regions(&self) -> bool {
+        !self.force_full && !self.has_unmapped_regions && !self.regions.is_empty()
     }
 
     /// Adds a dirty rectangle when present.
@@ -100,6 +113,7 @@ impl DirtyTracker {
     }
 
     pub fn take_region_report(&mut self, width: i32, height: i32) -> DirtyRegionReport {
+        self.has_unmapped_regions = false;
         if self.force_full {
             self.force_full = false;
             let full_reason = self.force_full_reason.take();
@@ -132,6 +146,23 @@ impl DirtyTracker {
 mod tests {
     use super::*;
     use crate::draw::{Color, Shape};
+
+    #[test]
+    fn mapped_damage_is_only_safe_until_mixed_with_unmapped_damage() {
+        let mut tracker = DirtyTracker::new();
+        let rect = Rect::new(1, 2, 3, 4).unwrap();
+
+        tracker.mark_screen_rect(rect);
+        assert!(tracker.has_only_screen_regions());
+        tracker.mark_rect(rect);
+        assert!(!tracker.has_only_screen_regions());
+        let _ = tracker.take_region_report(100, 100);
+
+        tracker.mark_screen_rect(rect);
+        assert!(tracker.has_only_screen_regions());
+        tracker.mark_full();
+        assert!(!tracker.has_only_screen_regions());
+    }
 
     #[test]
     fn mark_shape_records_rectangles() {
