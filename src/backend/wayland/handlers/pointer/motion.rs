@@ -261,7 +261,7 @@ impl WaylandState {
             self.input_state
                 .update_pointer_positions(sx.round() as i32, sy.round() as i32, wx, wy);
             self.update_pointer_cursor(false, conn);
-            self.mark_mouse_tool_preview_dirty(previous, next);
+            self.mark_mouse_cursor_chrome_dirty(previous, next);
             return;
         }
         self.input_state
@@ -278,7 +278,7 @@ impl WaylandState {
             canvas_y,
         );
         self.update_pointer_cursor(false, conn);
-        self.mark_mouse_tool_preview_dirty(previous, next);
+        self.mark_mouse_cursor_chrome_dirty(previous, next);
         self.record_perf_input_sample(
             PerfInputSource::Pointer,
             event.position.0.round() as i32,

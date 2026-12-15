@@ -26,6 +26,7 @@ impl WaylandState {
         );
         let on_toolbar = routed.surface == InputSurface::Toolbar;
         let preview_was_eligible = self.mouse_tool_preview_eligible();
+        let outline_was_eligible = self.eraser_brush_outline_eligible();
         debug!(
             "Pointer entered at ({}, {}), on_toolbar={}, is_move_dragging={}",
             event.position.0,
@@ -58,9 +59,7 @@ impl WaylandState {
                 wx,
                 wy,
             );
-            if self.input_state.style.eraser_mode == EraserMode::Stroke
-                && self.input_state.active_tool() == Tool::Eraser
-            {
+            if self.input_state.active_tool() == Tool::Eraser {
                 self.input_state.needs_redraw = true;
             }
             let (x, y) = self.input_state.pointer_position();
@@ -76,7 +75,9 @@ impl WaylandState {
         {
             self.inline_toolbar_motion(event.position);
         }
-        if preview_was_eligible != self.mouse_tool_preview_eligible() {
+        if preview_was_eligible != self.mouse_tool_preview_eligible()
+            || outline_was_eligible != self.eraser_brush_outline_eligible()
+        {
             self.input_state.needs_redraw = true;
         }
     }
@@ -84,6 +85,7 @@ impl WaylandState {
     pub(super) fn handle_pointer_leave(&mut self, event: &PointerEvent, routed: RoutedInput) {
         let on_toolbar = routed.surface == InputSurface::Toolbar;
         let preview_was_eligible = self.mouse_tool_preview_eligible();
+        let outline_was_eligible = self.eraser_brush_outline_eligible();
         debug!(
             "Pointer left surface: on_toolbar={}, is_move_dragging={}",
             on_toolbar,
@@ -127,7 +129,9 @@ impl WaylandState {
         if (on_toolbar || routed.inline_toolbars) && !self.toolbar_drag.is_moving() {
             self.end_toolbar_move_drag();
         }
-        if preview_was_eligible != self.mouse_tool_preview_eligible() {
+        if preview_was_eligible != self.mouse_tool_preview_eligible()
+            || outline_was_eligible != self.eraser_brush_outline_eligible()
+        {
             self.input_state.needs_redraw = true;
         }
         self.input_state.clear_chrome_hover();

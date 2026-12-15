@@ -1,12 +1,121 @@
 use std::f64::consts;
 
 use super::ui_effect_damage::effect_rect;
-use crate::draw::Color;
+use crate::draw::{Color, EraserKind};
 use crate::input::Tool;
 use crate::toolbar_icons;
 use crate::ui::theme::{self, overlay};
 use crate::ui::toolbar::model::{self, SemanticToolIcon};
 use crate::util::Rect;
+
+/// Stroke widths for the dual-contrast eraser brush outline so it reads on both
+/// light and dark surfaces while staying centered on the actual brush boundary.
+const ERASER_OUTLINE_OUTER_WIDTH: f64 = 2.5;
+const ERASER_OUTLINE_INNER_WIDTH: f64 = 1.0;
+const ERASER_OUTLINE_BOUNDS_PAD: f64 = 2.0;
+
+/// Draw an outline centered on `(x, y)` matching the brush eraser's actual
+/// screen-space footprint (`eraser_size * zoom_scale`) and shape (`Circle` or
+/// `Rect`).
+pub(super) fn draw_eraser_brush_outline(
+    ctx: &cairo::Context,
+    eraser_size: f64,
+    kind: EraserKind,
+    zoom_scale: f64,
+    x: f64,
+    y: f64,
+) {
+    let diameter = eraser_brush_outline_diameter(eraser_size, zoom_scale);
+    let half = diameter / 2.0;
+
+    let trace = |ctx: &cairo::Context| match kind {
+        EraserKind::Circle => {
+            ctx.new_sub_path();
+            ctx.arc(x, y, half, 0.0, consts::PI * 2.0);
+        }
+        EraserKind::Rect => {
+            ctx.rectangle(x - half, y - half, diameter, diameter);
+        }
+    };
+
+    let _ = ctx.save();
+    ctx.set_line_join(match kind {
+        EraserKind::Circle => cairo::LineJoin::Round,
+        EraserKind::Rect => cairo::LineJoin::Miter,
+    });
+
+    // Dark outer casing + light inner stroke keep the exact brush boundary
+    // visible over light, dark, and mixed desktop backdrops.
+    trace(ctx);
+    ctx.set_source_rgba(0.0, 0.0, 0.0, 0.72);
+    ctx.set_line_width(ERASER_OUTLINE_OUTER_WIDTH);
+    let _ = ctx.stroke();
+
+    trace(ctx);
+    ctx.set_source_rgba(1.0, 1.0, 1.0, 0.92);
+    ctx.set_line_width(ERASER_OUTLINE_INNER_WIDTH);
+    let _ = ctx.stroke();
+
+    let _ = ctx.restore();
+}
+
+fn eraser_brush_outline_diameter(eraser_size: f64, zoom_scale: f64) -> f64 {
+    let size = if eraser_size.is_finite() {
+        eraser_size.max(1.0)
+    } else {
+        1.0
+    };
+    let zoom = if zoom_scale.is_finite() {
+        zoom_scale.max(f64::MIN_POSITIVE)
+    } else {
+        1.0
+    };
+    (size * zoom).max(1.0)
+}
+
+fn eraser_brush_outline_bounds(
+    eraser_size: f64,
+    zoom_scale: f64,
+    x: f64,
+    y: f64,
+) -> (f64, f64, f64, f64) {
+    let diameter = eraser_brush_outline_diameter(eraser_size, zoom_scale);
+    let half = diameter / 2.0 + ERASER_OUTLINE_BOUNDS_PAD;
+    (x - half, y - half, half * 2.0, half * 2.0)
+}
+
+/// Screen-space damage rect for the brush eraser outline centered at `pos`,
+/// expanded by the shared UI-effect anti-aliasing margin.
+pub(super) fn eraser_brush_outline_damage_rect(
+    eraser_size: f64,
+    zoom_scale: f64,
+    pos: (f64, f64),
+    width: u32,
+    height: u32,
+) -> Option<Rect> {
+    let bounds = eraser_brush_outline_bounds(eraser_size, zoom_scale, pos.0, pos.1);
+    effect_rect(bounds, width, height)
+}
+
+/// Damage the brush eraser outline needs to follow the pointer from `prev` to
+/// `next`.
+pub(super) fn eraser_brush_outline_redraw(
+    eligible: bool,
+    eraser_size: f64,
+    zoom_scale: f64,
+    prev: (f64, f64),
+    next: (f64, f64),
+    width: u32,
+    height: u32,
+) -> CursorOverlayRedraw {
+    if !eligible {
+        return CursorOverlayRedraw::none();
+    }
+
+    let prev_rect = eraser_brush_outline_damage_rect(eraser_size, zoom_scale, prev, width, height);
+    let next_rect = eraser_brush_outline_damage_rect(eraser_size, zoom_scale, next, width, height);
+    cursor_overlay_redraw(prev_rect, next_rect)
+}
 
 /// A trailing bubble showing the active tool (glyph), its draw color, and its
 /// width (a dot sized to the current thickness with an auto-contrast outline).
@@ -134,16 +243,41 @@ fn tool_preview_bubble(thickness: f64, x: f64, y: f64, w: f64, h: f64) -> (f64, 
     (bx, by, bubble_w, bubble_h)
 }
 
-/// The idle-motion redraw the pointer handler owes the mouse-anchored tool
-/// preview: whether a redraw is warranted and, if so, the screen-space damage
-/// that lets the bubble track the cursor.
-pub(super) struct MouseToolPreviewRedraw {
-    /// True when the bubble moved and the surface must be repainted.
+/// The pointer-motion redraw a cursor-anchored overlay owes: whether a redraw
+/// is warranted and, if so, the screen-space damage that lets it track the
+/// cursor without trails.
+pub(super) struct CursorOverlayRedraw {
+    /// True when the overlay moved and the surface must be repainted.
     pub redraw: bool,
-    /// Union of the previous and current bubble footprints (old + new) so the
-    /// stale bubble is cleared and the new one painted. Empty when no redraw
-    /// is needed, or (degenerate surface only) when the footprints are unknown.
+    /// Union of the previous and current footprints (old + new) so the stale
+    /// pixels are cleared and the new ones painted. Empty when no redraw is
+    /// needed, or (degenerate surface only) when the footprints are unknown.
     pub rects: Vec<Rect>,
+}
+
+impl CursorOverlayRedraw {
+    const fn none() -> Self {
+        Self {
+            redraw: false,
+            rects: Vec::new(),
+        }
+    }
+}
+
+fn cursor_overlay_redraw(prev_rect: Option<Rect>, next_rect: Option<Rect>) -> CursorOverlayRedraw {
+    if prev_rect == next_rect {
+        // Sub-pixel motion, or an edge clamp that pins the overlay in place:
+        // the rendered pixels are already correct, so skip a needless redraw.
+        return CursorOverlayRedraw::none();
+    }
+
+    let mut rects = Vec::with_capacity(2);
+    rects.extend(prev_rect);
+    rects.extend(next_rect);
+    CursorOverlayRedraw {
+        redraw: true,
+        rects,
+    }
 }
 
 /// Damage the mouse tool-preview bubble needs to follow the pointer from
@@ -162,30 +296,14 @@ pub(super) fn mouse_tool_preview_redraw(
     next: (f64, f64),
     width: u32,
     height: u32,
-) -> MouseToolPreviewRedraw {
+) -> CursorOverlayRedraw {
     if !eligible {
-        return MouseToolPreviewRedraw {
-            redraw: false,
-            rects: Vec::new(),
-        };
+        return CursorOverlayRedraw::none();
     }
+
     let prev_rect = mouse_tool_preview_damage_rect(thickness, prev, width, height);
     let next_rect = mouse_tool_preview_damage_rect(thickness, next, width, height);
-    if prev_rect == next_rect {
-        // Sub-pixel motion, or an edge clamp that pins the bubble in place:
-        // the rendered preview is already correct, so skip a needless redraw.
-        return MouseToolPreviewRedraw {
-            redraw: false,
-            rects: Vec::new(),
-        };
-    }
-    let mut rects = Vec::with_capacity(2);
-    rects.extend(prev_rect);
-    rects.extend(next_rect);
-    MouseToolPreviewRedraw {
-        redraw: true,
-        rects,
-    }
+    cursor_overlay_redraw(prev_rect, next_rect)
 }
 
 /// Screen-space damage rect for the preview bubble anchored at `pos`, expanded
@@ -424,5 +542,136 @@ mod tests {
             !found,
             "eraser preview ignores the stored color and renders neutral"
         );
+    }
+
+    fn pixel_alpha(pixels: &[u8], stride: usize, x: usize, y: usize) -> u8 {
+        pixels[y * stride + x * 4 + 3]
+    }
+
+    #[test]
+    fn eraser_brush_outline_paints_ring_at_brush_radius_and_leaves_center_clear() {
+        let surface = ImageSurface::create(Format::ARgb32, 96, 96).expect("surface");
+        let stride = surface.stride() as usize;
+        {
+            let ctx = Context::new(&surface).expect("context");
+            draw_eraser_brush_outline(&ctx, 24.0, EraserKind::Circle, 1.0, 48.0, 48.0);
+        }
+        surface.flush();
+
+        surface
+            .with_data(|pixels| {
+                assert_eq!(
+                    pixel_alpha(pixels, stride, 48, 48),
+                    0,
+                    "brush center must stay transparent so underlying ink remains visible"
+                );
+                assert!(
+                    pixel_alpha(pixels, stride, 60, 48) > 180,
+                    "right edge at exact radius (48 + 12) must be painted"
+                );
+                assert!(
+                    pixel_alpha(pixels, stride, 48, 36) > 180,
+                    "top edge at exact radius (48 - 12) must be painted"
+                );
+                assert_eq!(
+                    pixel_alpha(pixels, stride, 66, 48),
+                    0,
+                    "pixels well outside the outline must stay transparent"
+                );
+            })
+            .expect("surface data");
+    }
+
+    #[test]
+    fn eraser_brush_outline_scales_with_size_and_zoom() {
+        let small = eraser_brush_outline_damage_rect(12.0, 1.0, (100.0, 100.0), 800, 600)
+            .expect("small outline rect");
+        let larger = eraser_brush_outline_damage_rect(36.0, 1.0, (100.0, 100.0), 800, 600)
+            .expect("larger outline rect");
+        let zoomed = eraser_brush_outline_damage_rect(12.0, 2.0, (100.0, 100.0), 800, 600)
+            .expect("zoomed outline rect");
+
+        assert!(larger.width > small.width && larger.height > small.height);
+        assert!(zoomed.width > small.width && zoomed.height > small.height);
+
+        let surface = ImageSurface::create(Format::ARgb32, 96, 96).expect("surface");
+        let stride = surface.stride() as usize;
+        {
+            let ctx = Context::new(&surface).expect("context");
+            draw_eraser_brush_outline(&ctx, 20.0, EraserKind::Circle, 2.0, 48.0, 48.0);
+        }
+        surface.flush();
+
+        surface
+            .with_data(|pixels| {
+                assert_eq!(
+                    pixel_alpha(pixels, stride, 58, 48),
+                    0,
+                    "unzoomed radius (10px) stays clear when 2x zoom scales the outline to 20px"
+                );
+                assert!(
+                    pixel_alpha(pixels, stride, 68, 48) > 180,
+                    "zoomed radius (48 + 20) must be painted"
+                );
+            })
+            .expect("surface data");
+    }
+
+    #[test]
+    fn eraser_brush_outline_rect_paints_corners_unlike_circle() {
+        let rect_surface = ImageSurface::create(Format::ARgb32, 96, 96).expect("surface");
+        let circle_surface = ImageSurface::create(Format::ARgb32, 96, 96).expect("surface");
+        let stride = rect_surface.stride() as usize;
+        {
+            let ctx = Context::new(&rect_surface).expect("context");
+            draw_eraser_brush_outline(&ctx, 24.0, EraserKind::Rect, 1.0, 48.0, 48.0);
+        }
+        {
+            let ctx = Context::new(&circle_surface).expect("context");
+            draw_eraser_brush_outline(&ctx, 24.0, EraserKind::Circle, 1.0, 48.0, 48.0);
+        }
+        rect_surface.flush();
+        circle_surface.flush();
+
+        rect_surface
+            .with_data(|pixels| {
+                assert!(
+                    pixel_alpha(pixels, stride, 60, 60) > 180,
+                    "rect brush outline paints the corner at (48 + 12, 48 + 12)"
+                );
+                assert_eq!(pixel_alpha(pixels, stride, 48, 48), 0);
+            })
+            .expect("rect data");
+        circle_surface
+            .with_data(|pixels| {
+                assert_eq!(
+                    pixel_alpha(pixels, stride, 60, 60),
+                    0,
+                    "circle brush outline leaves the bounding-box corner empty"
+                );
+            })
+            .expect("circle data");
+    }
+
+    #[test]
+    fn eraser_brush_outline_motion_damages_old_and_new_bounds() {
+        let ineligible =
+            eraser_brush_outline_redraw(false, 20.0, 1.0, (100.0, 100.0), (200.0, 200.0), 800, 600);
+        assert!(!ineligible.redraw);
+        assert!(ineligible.rects.is_empty());
+
+        let stationary =
+            eraser_brush_outline_redraw(true, 20.0, 1.0, (100.0, 100.0), (100.0, 100.0), 800, 600);
+        assert!(!stationary.redraw);
+        assert!(stationary.rects.is_empty());
+
+        let moved =
+            eraser_brush_outline_redraw(true, 20.0, 1.0, (100.0, 100.0), (240.0, 180.0), 800, 600);
+        assert!(moved.redraw);
+        let expect_prev =
+            eraser_brush_outline_damage_rect(20.0, 1.0, (100.0, 100.0), 800, 600).expect("prev");
+        let expect_next =
+            eraser_brush_outline_damage_rect(20.0, 1.0, (240.0, 180.0), 800, 600).expect("next");
+        assert_eq!(moved.rects, vec![expect_prev, expect_next]);
     }
 }

@@ -11,12 +11,15 @@ use crate::ui::{
 use std::time::Instant;
 
 use super::super::WaylandState;
-use super::tool_preview::{draw_stylus_hover_cursor, draw_tool_preview, mouse_tool_preview_redraw};
+use super::tool_preview::{
+    CursorOverlayRedraw, draw_eraser_brush_outline, draw_stylus_hover_cursor, draw_tool_preview,
+    eraser_brush_outline_redraw, mouse_tool_preview_redraw,
+};
 use crate::backend::wayland::state::region_capture::RegionPickerMeasurement;
 use crate::backend::wayland::state::screen_image::{
     displayed_screen_image, image_point_for_screen_point, screen_source_is,
 };
-use crate::input::DrawingState;
+use crate::input::{DrawingState, EraserMode, Tool};
 
 impl WaylandState {
     pub(super) fn render_ui_layer(
@@ -66,19 +69,26 @@ impl WaylandState {
         height: u32,
         capture_picker: bool,
     ) {
+        let cursor_pos = self.cursor_chrome_position();
+        if !capture_picker && self.eraser_brush_outline_eligible() {
+            draw_eraser_brush_outline(
+                ctx,
+                self.input_state.style.eraser_size,
+                self.input_state.style.eraser_kind,
+                self.cursor_zoom_scale(),
+                cursor_pos.0,
+                cursor_pos.1,
+            );
+        }
         if !capture_picker && self.mouse_tool_preview_eligible() {
-            let (cursor_x, cursor_y) = self.stylus_hover_cursor_position().unwrap_or_else(|| {
-                let (x, y) = self.pointer.position();
-                (f64::from(x), f64::from(y))
-            });
             draw_tool_preview(
                 ctx,
                 self.input_state.active_tool(),
                 self.input_state
                     .color_for_tool(self.input_state.active_tool()),
                 self.input_state.thickness_for_active_tool(),
-                cursor_x,
-                cursor_y,
+                cursor_pos.0,
+                cursor_pos.1,
                 f64::from(width),
                 f64::from(height),
             );
@@ -633,6 +643,51 @@ impl WaylandState {
         );
     }
 
+    pub(super) fn cursor_chrome_position(&self) -> (f64, f64) {
+        self.stylus_hover_cursor_position().unwrap_or_else(|| {
+            let (x, y) = self.pointer.position();
+            (f64::from(x), f64::from(y))
+        })
+    }
+
+    pub(in crate::backend::wayland) fn cursor_zoom_scale(&self) -> f64 {
+        if self.zoom.active {
+            self.zoom.scale.max(f64::MIN_POSITIVE)
+        } else {
+            1.0
+        }
+    }
+
+    /// The render-time and damage-time gate for the brush eraser cursor outline.
+    ///
+    /// Shown while the brush eraser is active on the canvas (both hovering and
+    /// dragging) so the user can see the exact cleared area before and during a
+    /// stroke. Hidden in stroke mode (which highlights whole strokes instead),
+    /// while panning, over toolbars/popups, and during capture pickers.
+    pub(in crate::backend::wayland) fn eraser_brush_outline_eligible(&self) -> bool {
+        if self.capture_picker_chrome_suppressed()
+            || self.zoom.panning
+            || self.pointer.board_pan_active()
+            || self.input_state.style.eraser_mode != EraserMode::Brush
+            || self.input_state.active_tool() != Tool::Eraser
+        {
+            return false;
+        }
+
+        match self.input_state.state {
+            DrawingState::Idle => {
+                self.has_cursor_focus()
+                    && !self.cursor_blocked_by_toolbar()
+                    && self.input_state.engaged_modal().is_none()
+                    && !self.input_state.screen_modal_is_active()
+            }
+            DrawingState::Drawing {
+                tool: Tool::Eraser, ..
+            } => true,
+            _ => false,
+        }
+    }
+
     /// The render-time gate for the mouse-anchored tool-preview bubble: it is
     /// drawn only for eligible idle states, with cursor focus and no toolbar
     /// blocking. Shared by the render pass (above) and the pointer handler so
@@ -670,32 +725,11 @@ impl WaylandState {
         self.input_state.zoom_chip_enabled()
     }
 
-    /// Damage the previous and current preview-bubble footprints and request a
-    /// redraw so the bubble tracks idle pointer motion from `prev` to `next`
-    /// (screen-space, matching the pointer runtime position).
-    ///
-    /// Only the mouse-anchored bubble is handled here: when a stylus is
-    /// hovering the preview follows the stylus position instead, and the tablet
-    /// frame handler owns that damage via `mark_stylus_hover_cursor_dirty`.
-    pub(in crate::backend::wayland) fn mark_mouse_tool_preview_dirty(
-        &mut self,
-        prev: (i32, i32),
-        next: (i32, i32),
-    ) {
-        if self.stylus_hover_cursor_position().is_some() {
-            return;
-        }
-        let redraw = mouse_tool_preview_redraw(
-            self.mouse_tool_preview_eligible(),
-            self.input_state.thickness_for_active_tool(),
-            (f64::from(prev.0), f64::from(prev.1)),
-            (f64::from(next.0), f64::from(next.1)),
-            self.surface.width(),
-            self.surface.height(),
-        );
+    fn apply_cursor_overlay_redraw(&mut self, redraw: CursorOverlayRedraw) {
         if !redraw.redraw {
             return;
         }
+
         if redraw.rects.is_empty() {
             self.input_state.dirty_tracker.mark_full();
         } else {
@@ -704,5 +738,49 @@ impl WaylandState {
             }
         }
         self.input_state.needs_redraw = true;
+    }
+
+    /// Damage the previous and current mouse-anchored cursor overlays (tool
+    /// preview bubble and brush eraser outline) so they track pointer motion
+    /// from `prev` to `next` (screen-space, matching the pointer runtime
+    /// position).
+    ///
+    /// Only mouse-anchored overlays are handled here: when a stylus is hovering
+    /// the overlays follow the stylus position instead, and the tablet frame
+    /// handler owns that damage via `mark_stylus_hover_cursor_dirty`.
+    pub(in crate::backend::wayland) fn mark_mouse_cursor_chrome_dirty(
+        &mut self,
+        prev: (i32, i32),
+        next: (i32, i32),
+    ) {
+        if self.stylus_hover_cursor_position().is_some() {
+            return;
+        }
+
+        let prev_f = (f64::from(prev.0), f64::from(prev.1));
+        let next_f = (f64::from(next.0), f64::from(next.1));
+        let width = self.surface.width();
+        let height = self.surface.height();
+
+        let preview = mouse_tool_preview_redraw(
+            self.mouse_tool_preview_eligible(),
+            self.input_state.thickness_for_active_tool(),
+            prev_f,
+            next_f,
+            width,
+            height,
+        );
+        self.apply_cursor_overlay_redraw(preview);
+
+        let outline = eraser_brush_outline_redraw(
+            self.eraser_brush_outline_eligible(),
+            self.input_state.style.eraser_size,
+            self.cursor_zoom_scale(),
+            prev_f,
+            next_f,
+            width,
+            height,
+        );
+        self.apply_cursor_overlay_redraw(outline);
     }
 }

@@ -2,11 +2,13 @@ use std::time::{Duration, Instant};
 
 use super::runtime::{UiDamageHistory, UiEffect};
 use super::{RenderOutcome, force_full_damage_on_failure, render_acquired_frame};
+use crate::backend::wayland::handlers::test_support::HandlerFixture;
 use crate::backend::wayland::state::FullDamageReason;
 use crate::backend::wayland::state::buffer_damage::BufferDamageTracker;
 use crate::backend::wayland::state::ui_animation::UiAnimationClock;
-use crate::input::InputState;
+use crate::config::Config;
 use crate::input::state::test_support::make_test_input_state;
+use crate::input::{EraserMode, InputState, MouseButton, Tool};
 use crate::util::Rect;
 
 struct FrameOwners {
@@ -194,4 +196,92 @@ fn committed_frame_keeps_partial_damage() {
     let lagging = tracker.take_buffer_damage_report(2, 800, 600, POOL_GENERATION, POOL_SIZE);
     assert_eq!(lagging.regions, [dirty]);
     assert_eq!(lagging.full_reason, None);
+}
+
+#[test]
+fn eraser_brush_outline_eligibility_tracks_mode_tool_focus_and_drawing() {
+    let mut fixture = HandlerFixture::new(Config::default());
+    fixture.state.surface.update_dimensions(800, 600);
+    fixture.state.focus.set_pointer_focused(true);
+
+    assert!(
+        !fixture.state.eraser_brush_outline_eligible(),
+        "non-eraser tools never show the eraser outline"
+    );
+
+    assert!(
+        fixture
+            .state
+            .input_state
+            .set_tool_override(Some(Tool::Eraser))
+    );
+    let _ = fixture.state.input_state.set_eraser_mode(EraserMode::Brush);
+    assert!(
+        fixture.state.eraser_brush_outline_eligible(),
+        "focused brush eraser shows the outline while hovering"
+    );
+
+    assert!(
+        fixture
+            .state
+            .input_state
+            .set_eraser_mode(EraserMode::Stroke)
+    );
+    assert!(
+        !fixture.state.eraser_brush_outline_eligible(),
+        "stroke eraser uses stroke-highlight halos instead of the brush outline"
+    );
+
+    assert!(fixture.state.input_state.set_eraser_mode(EraserMode::Brush));
+    fixture.state.toolbar_chrome.set_pointer_over_toolbar(true);
+    assert!(
+        !fixture.state.eraser_brush_outline_eligible(),
+        "hovering over the toolbar hides the canvas brush outline"
+    );
+
+    fixture.state.toolbar_chrome.set_pointer_over_toolbar(false);
+    fixture.state.input_state.open_color_picker_popup();
+    assert!(
+        !fixture.state.eraser_brush_outline_eligible(),
+        "open popups suppress the brush outline"
+    );
+    fixture.state.input_state.close_color_picker_popup(true);
+
+    fixture.state.focus.set_pointer_focused(false);
+    assert!(!fixture.state.eraser_brush_outline_eligible());
+
+    fixture
+        .state
+        .input_state
+        .on_mouse_press(MouseButton::Left, 200, 200);
+    assert!(
+        fixture.state.eraser_brush_outline_eligible(),
+        "an active brush eraser drag keeps the outline visible"
+    );
+}
+
+#[test]
+fn eraser_brush_outline_motion_requests_targeted_redraw_when_tool_preview_is_off() {
+    let mut fixture = HandlerFixture::new(Config::default());
+    fixture.state.surface.update_dimensions(800, 600);
+    fixture.state.focus.set_pointer_focused(true);
+    fixture.state.input_state.ui_visibility.show_tool_preview = false;
+    assert!(
+        fixture
+            .state
+            .input_state
+            .set_tool_override(Some(Tool::Eraser))
+    );
+    let _ = fixture.state.input_state.set_eraser_mode(EraserMode::Brush);
+    fixture.state.input_state.take_dirty_region_report();
+    fixture.state.input_state.needs_redraw = false;
+
+    fixture
+        .state
+        .mark_mouse_cursor_chrome_dirty((100, 100), (220, 180));
+
+    assert!(fixture.state.input_state.needs_redraw);
+    let report = fixture.state.input_state.take_dirty_region_report();
+    assert_eq!(report.full_reason, None);
+    assert_eq!(report.regions.len(), 2);
 }

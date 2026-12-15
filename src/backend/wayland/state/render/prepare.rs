@@ -185,6 +185,10 @@ impl WaylandState {
                 render_ui && self.mouse_tool_preview_eligible(),
             )
             .with(
+                UiEffect::EraserBrushOutline,
+                render_ui && self.eraser_brush_outline_eligible(),
+            )
+            .with(
                 UiEffect::ShapeMeasureBadge,
                 render_ui && !self.capture_picker_chrome_suppressed(),
             )
