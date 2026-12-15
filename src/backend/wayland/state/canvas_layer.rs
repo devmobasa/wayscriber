@@ -1,10 +1,8 @@
 //! Committed-shapes layer cache for transformed (panned) canvas rendering.
 //!
-//! Board pan forces full-surface damage every frame, which previously replayed
-//! every committed shape through Cairo per frame. This cache bakes the board
-//! background plus all committed shapes into a world-space offscreen surface
-//! (view + margin) once, so pan frames become a single aligned blit; the cache
-//! is rebaked only when the view escapes the baked area or content changes.
+//! Full repaints can bake the board background and committed shapes into a
+//! world-space surface covering the view plus a margin. Partial repaints can
+//! blit a current layer, but fall back to bounded replay on a cache miss.
 //!
 //! Scope: pure pan transforms (no zoom, no frozen backdrop image). Those keep
 //! the existing per-frame render path, where the backdrop transform math makes
@@ -153,47 +151,30 @@ impl WaylandState {
         self.canvas_transform_active() && !self.zoom.active && self.frozen.image().is_none()
     }
 
-    /// Ensures the layer cache covers the current view with current content,
-    /// rebaking when needed. Returns false when caching is unavailable and the
-    /// caller must render shapes directly.
-    pub(in crate::backend::wayland) fn ensure_canvas_layer_cache(
-        &mut self,
+    pub(super) fn canvas_layer_inputs(
+        &self,
         width: u32,
         height: u32,
         scale: i32,
-    ) -> bool {
-        let origin = self.canvas_view_origin();
-        if width == 0 || height == 0 {
-            return false;
-        }
+    ) -> CanvasLayerInputs {
         let background = match self.input_state.boards.active_background() {
             BoardBackground::Solid(color) => Some(*color),
             BoardBackground::Transparent => None,
         };
-        let text_halo_enabled = self.config.drawing.text_halo_enabled;
-        let board_key = (
-            self.input_state.boards.active_index(),
-            self.input_state.boards.active_page_index(),
-        );
-        let generation = self.input_state.canvas_content_generation();
-        let frame = self.input_state.boards.active_frame();
-        let (cache, draw_caches, measurer) = self.render.canvas_draw_parts_mut();
-        cache.ensure(
-            measurer,
-            draw_caches,
-            &frame.shapes,
-            CanvasLayerInputs {
-                width,
-                height,
-                scale,
-                origin,
-                background,
-                grid: self.input_state.boards.active_board().spec.grid,
-                text_halo_enabled,
-                board_key,
-                generation,
-            },
-        )
+        CanvasLayerInputs {
+            width,
+            height,
+            scale,
+            origin: self.canvas_view_origin(),
+            background,
+            grid: self.input_state.boards.active_board().spec.grid,
+            text_halo_enabled: self.config.drawing.text_halo_enabled,
+            board_key: (
+                self.input_state.boards.active_index(),
+                self.input_state.boards.active_page_index(),
+            ),
+            generation: self.input_state.canvas_content_generation(),
+        }
     }
 }
 
@@ -211,6 +192,31 @@ pub(super) struct CanvasLayerInputs {
 }
 
 impl CanvasLayerCache {
+    pub(super) fn is_current(&self, shapes: &[DrawnShape], inputs: CanvasLayerInputs) -> bool {
+        let view_x = inputs.origin.0.floor() as i32;
+        let view_y = inputs.origin.1.floor() as i32;
+        let covers_view = inputs.width > 0
+            && inputs.height > 0
+            && view_x >= self.world_x
+            && view_y >= self.world_y
+            && i64::from(view_x) + i64::from(inputs.width)
+                <= i64::from(self.world_x) + i64::from(self.width)
+            && i64::from(view_y) + i64::from(inputs.height)
+                <= i64::from(self.world_y) + i64::from(self.height);
+
+        covers_view
+            && self.valid
+            && self.surface.is_some()
+            && self.scale == inputs.scale.max(1)
+            && self.content_generation == inputs.generation
+            && self.shapes_len == shapes.len()
+            && self.last_shape_id == shapes.last().map(|shape| shape.id)
+            && self.background == inputs.background
+            && self.grid == inputs.grid
+            && self.text_halo_enabled == inputs.text_halo_enabled
+            && self.board_key == inputs.board_key
+    }
+
     pub(super) fn ensure(
         &mut self,
         measurer: &TextMeasurer,
@@ -218,6 +224,10 @@ impl CanvasLayerCache {
         shapes: &[DrawnShape],
         inputs: CanvasLayerInputs,
     ) -> bool {
+        if self.is_current(shapes, inputs) {
+            return true;
+        }
+
         let CanvasLayerInputs {
             width,
             height,
@@ -241,23 +251,6 @@ impl CanvasLayerCache {
         let shapes_len = shapes.len();
         let last_shape_id = shapes.last().map(|shape| shape.id);
         let cache = self;
-        let params_match = cache.valid
-            && cache.surface.is_some()
-            && cache.scale == scale
-            && cache.content_generation == generation
-            && cache.shapes_len == shapes_len
-            && cache.last_shape_id == last_shape_id
-            && cache.background == background
-            && cache.grid == grid
-            && cache.text_halo_enabled == text_halo_enabled
-            && cache.board_key == board_key;
-        let covers_view = view_x >= cache.world_x
-            && view_y >= cache.world_y
-            && view_x.saturating_add(logical_w) <= cache.world_x.saturating_add(cache.width)
-            && view_y.saturating_add(logical_h) <= cache.world_y.saturating_add(cache.height);
-        if params_match && covers_view {
-            return true;
-        }
 
         // (Re)bake centered on the current view.
         let world_x = view_x.saturating_sub(CANVAS_LAYER_MARGIN);

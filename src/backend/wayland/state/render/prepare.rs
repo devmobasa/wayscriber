@@ -109,8 +109,7 @@ impl WaylandState {
                 origin: self.canvas_view_origin(),
                 zoom_scale: self.zoom.active.then_some(self.zoom.scale),
                 text_halo_enabled: self.config.drawing.text_halo_enabled,
-                layer_cache_usable: self.pointer.board_pan_active()
-                    && self.canvas_layer_cache_usable(),
+                layer_cache_usable: self.canvas_layer_cache_usable(),
             },
             damage_screen,
             full_damage_reason,

@@ -65,6 +65,14 @@ pub(super) struct CanvasPolicyInputs {
     pub(super) layer_cache_usable: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LayerCacheUse {
+    Off,
+    /// A partial edit must never trigger a full layer bake.
+    ReuseOnly,
+    ReuseOrRebuild,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CanvasFrame {
     pub(super) draw_committed: bool,
@@ -73,7 +81,7 @@ pub(super) struct CanvasFrame {
     pub(super) origin: (f64, f64),
     pub(super) zoom_scale: Option<f64>,
     pub(super) text_halo_enabled: bool,
-    pub(super) layer_cache_eligible: bool,
+    pub(super) layer_cache: LayerCacheUse,
 }
 
 /// Values sampled by preparation after successful buffer acquisition.
@@ -119,7 +127,13 @@ pub(super) fn plan_frame(prepared: PreparedFrame) -> FramePlan {
         origin: inputs.origin,
         zoom_scale: inputs.zoom_scale,
         text_halo_enabled: inputs.text_halo_enabled,
-        layer_cache_eligible: inputs.layer_cache_usable && !inputs.capture_picker_active,
+        layer_cache: if !inputs.layer_cache_usable || inputs.capture_picker_active {
+            LayerCacheUse::Off
+        } else if prepared.full_damage_reason.is_some() {
+            LayerCacheUse::ReuseOrRebuild
+        } else {
+            LayerCacheUse::ReuseOnly
+        },
     };
     let world = if canvas.transform_active
         && canvas.zoom_scale.is_none()

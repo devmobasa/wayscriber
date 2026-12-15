@@ -15,6 +15,7 @@ use crate::util::Rect;
 
 use super::super::WaylandState;
 use super::super::perf::PerfRenderBreakdown;
+use super::plan::LayerCacheUse;
 use crate::i18n::tr;
 use anyhow::Result;
 pub(super) use context::CanvasRenderCtx;
@@ -107,15 +108,25 @@ impl WaylandState {
         let shapes_total = self.input_state.boards.active_frame().shapes.len();
         let text_halo_enabled = canvas.canvas.text_halo_enabled;
 
-        // For pure pan transforms, serve the board background and committed
-        // shapes from the baked layer cache: pan frames force full damage, so
-        // this turns an O(shapes) Cairo replay into a single aligned blit.
+        // A partial miss replays only the damaged area and retains the surface
+        // for the next full repaint.
         let layer_cache_start = perf.as_ref().map(|_| Instant::now());
-        let layer_cache_ready = if canvas.canvas.layer_cache_eligible {
-            self.ensure_canvas_layer_cache(width, height, scale)
-        } else {
-            self.render.canvas_layer_cache_mut().clear();
-            false
+        let layer_cache_ready = match canvas.canvas.layer_cache {
+            LayerCacheUse::Off => {
+                self.render.canvas_layer_cache_mut().clear();
+                false
+            }
+            LayerCacheUse::ReuseOnly => {
+                let inputs = self.canvas_layer_inputs(width, height, scale);
+                let shapes = &self.input_state.boards.active_frame().shapes;
+                self.render.canvas_layer_cache().is_current(shapes, inputs)
+            }
+            LayerCacheUse::ReuseOrRebuild => {
+                let inputs = self.canvas_layer_inputs(width, height, scale);
+                let shapes = &self.input_state.boards.active_frame().shapes;
+                let (cache, draw_caches, measurer) = self.render.canvas_draw_parts_mut();
+                cache.ensure(measurer, draw_caches, shapes, inputs)
+            }
         };
         if let (Some(perf), Some(layer_cache_start)) = (perf.as_mut(), layer_cache_start) {
             perf.stages.completed_shapes = perf

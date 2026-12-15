@@ -226,6 +226,10 @@ impl RenderRuntime {
         )
     }
 
+    pub(in crate::backend::wayland::state) fn canvas_layer_cache(&self) -> &CanvasLayerCache {
+        &self.canvas_layer_cache
+    }
+
     pub(in crate::backend::wayland::state) fn canvas_layer_cache_mut(
         &mut self,
     ) -> &mut CanvasLayerCache {

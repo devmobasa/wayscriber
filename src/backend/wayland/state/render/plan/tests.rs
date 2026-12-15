@@ -53,6 +53,11 @@ fn partial_damage_on_panned_board_translates_only_canvas_replay_bounds() {
     assert_eq!(plan.damage.screen[0], rect(3, 7, 11, 13));
     assert_eq!(plan.damage.buffer[0], rect(6, 14, 22, 26));
     assert_eq!(plan.canvas.origin, (-12.0, 8.0));
+    assert_eq!(
+        plan.canvas.layer_cache,
+        LayerCacheUse::ReuseOnly,
+        "partial panned damage may reuse a layer but must never rebuild it"
+    );
 }
 
 #[test]
@@ -99,6 +104,11 @@ fn full_transformed_world_viewport_does_not_depend_on_screen_damage() {
     input.full_damage_reason = Some(FullDamageReason::BoardPan);
     let plan = plan_frame(input);
     assert_eq!(plan.damage.world, vec![rect(0, 0, 101, 79)]);
+    assert_eq!(
+        plan.canvas.layer_cache,
+        LayerCacheUse::ReuseOrRebuild,
+        "full panned frames can refresh a stale layer"
+    );
     assert!(plan.damage.screen.is_empty());
     assert!(plan.damage.buffer.is_empty());
 }
@@ -172,10 +182,10 @@ fn suppression_policy_covers_transparent_and_opaque_boards() {
 #[test]
 fn picker_drawings_option_controls_committed_shapes_but_disables_transients_and_cache() {
     for (picker, include_drawings, committed, transients, cache) in [
-        (false, false, true, true, true),
-        (false, true, true, true, true),
-        (true, false, false, false, false),
-        (true, true, true, false, false),
+        (false, false, true, true, LayerCacheUse::ReuseOnly),
+        (false, true, true, true, LayerCacheUse::ReuseOnly),
+        (true, false, false, false, LayerCacheUse::Off),
+        (true, true, true, false, LayerCacheUse::Off),
     ] {
         let mut input = prepared();
         input.canvas.capture_picker_active = picker;
@@ -183,7 +193,10 @@ fn picker_drawings_option_controls_committed_shapes_but_disables_transients_and_
         let plan = plan_frame(input);
         assert_eq!(plan.canvas.draw_committed, committed);
         assert_eq!(plan.canvas.render_transients, transients);
-        assert_eq!(plan.canvas.layer_cache_eligible, cache);
+        assert_eq!(
+            plan.canvas.layer_cache, cache,
+            "picker frames bypass the board layer"
+        );
     }
 }
 
@@ -194,7 +207,11 @@ fn unavailable_cache_and_suppressed_transients_remain_disabled_outside_picker() 
     input.visibility = FrameVisibility::new(OverlaySuppression::Capture, true);
     let plan = plan_frame(input);
     assert!(plan.canvas.draw_committed);
-    assert!(!plan.canvas.layer_cache_eligible);
+    assert_eq!(
+        plan.canvas.layer_cache,
+        LayerCacheUse::Off,
+        "unusable layers stay disabled"
+    );
     assert!(!plan.canvas.render_transients);
 }
 
