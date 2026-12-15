@@ -4,14 +4,31 @@ use smithay_client_toolkit::seat::pointer::{
     AxisScroll, PointerData, PointerEvent, PointerEventKind,
 };
 use wayland_client::Proxy;
+use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_pointer::{Axis, AxisSource, WlPointer};
 use wayland_client::protocol::wl_seat::WlSeat;
-use wayland_client::{Connection, QueueHandle};
+use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput;
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1;
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
 
 use super::WaylandState;
+
+impl Dispatch<WlCallback, ReplayBatch> for WaylandState {
+    fn event(
+        state: &mut Self,
+        _: &WlCallback,
+        event: wl_callback::Event,
+        batch: &ReplayBatch,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let wl_callback::Event::Done { .. } = event else {
+            unreachable!("wl_callback has no other event");
+        };
+        state.wheel_replay.batch_done(batch.0);
+    }
+}
 
 /// The compositor's protocol for injecting pointer input.
 pub(in crate::backend::wayland) enum PointerInjector {
@@ -30,12 +47,21 @@ pub(in crate::backend::wayland) struct WheelReplay {
     /// The compositor keeps pointer focus on the overlay while one is held,
     /// so a replay would come straight back.
     held_buttons: Vec<u32>,
-    /// A wlr virtual pointer keeps the client's timestamps, so a frame with
-    /// this time is the last replay coming back, unless the overlay was left
-    /// since, which a replay that reached the window below does.
-    replayed_time: Option<u32>,
-    echo_warned: bool,
+    batches_sent: u64,
+    /// `batches_sent` at the last pointer leave: a batch sent before it moved
+    /// focus off the overlay.
+    left_after: u64,
+    /// Consecutive batches the compositor finished without moving focus.
+    strikes: u8,
 }
+
+/// Sequence number of a replay batch, on the `wl_display.sync` that ends it.
+struct ReplayBatch(u64);
+
+/// One strike is a button that went down before the compositor read the
+/// batch; more in a row mean the compositor keeps pointer focus on a surface
+/// with an empty input region, and every replay comes back to the overlay.
+const STRIKES_TO_DISABLE: u8 = 3;
 
 impl WheelReplay {
     pub(in crate::backend::wayland) fn new(
@@ -50,8 +76,9 @@ impl WheelReplay {
         Self {
             injector,
             held_buttons: Vec::new(),
-            replayed_time: None,
-            echo_warned: false,
+            batches_sent: 0,
+            left_after: 0,
+            strikes: 0,
         }
     }
 
@@ -75,7 +102,27 @@ impl WheelReplay {
     /// Button state is undefined after leave (`wl_pointer`).
     pub(in crate::backend::wayland) fn pointer_left(&mut self) {
         self.held_buttons.clear();
-        self.replayed_time = None;
+        self.left_after = self.batches_sent;
+    }
+
+    fn batch_done(&mut self, batch: u64) {
+        if self.left_after >= batch {
+            self.strikes = 0;
+            return;
+        }
+        self.strikes += 1;
+        if self.strikes == STRIKES_TO_DISABLE {
+            warn!(
+                "ui.scroll_passthrough: off for this session: the compositor kept pointer focus on the overlay through {STRIKES_TO_DISABLE} replays in a row, so the wheel stays with wayscriber"
+            );
+            if let Some(PointerInjector::Wlr {
+                pointer: Some((_, pointer)),
+                ..
+            }) = self.injector.take()
+            {
+                pointer.destroy();
+            }
+        }
     }
 }
 
@@ -207,16 +254,6 @@ impl WaylandState {
             unreachable!("only the axis handler replays wheel frames");
         };
         let surface = &event.surface;
-        if self.wheel_replay.replayed_time == Some(time) {
-            debug!("ui.scroll_passthrough: replayed wheel frame came back");
-            if !self.wheel_replay.echo_warned {
-                self.wheel_replay.echo_warned = true;
-                warn!(
-                    "ui.scroll_passthrough: a wheel frame with the last replay's timestamp reached the overlay before it was left, and was dropped as that replay coming back: the compositor may keep pointer focus on a surface with an empty input region"
-                );
-            }
-            return;
-        }
         // The region is restored to accept input below, which would undo a
         // click-through that started while this frame was queued.
         if self.overlay_passthrough_requested() {
@@ -251,7 +288,9 @@ impl WaylandState {
         surface.set_input_region(None);
         surface.commit();
         injector.motion(&seat, qh, time, -step);
-        self.wheel_replay.replayed_time = Some(time);
+        self.wheel_replay.batches_sent += 1;
+        conn.display()
+            .sync(qh, ReplayBatch(self.wheel_replay.batches_sent));
 
         // A failed flush here is retried by the event loop's own flush, which
         // reports a dead connection.
