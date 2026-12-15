@@ -61,6 +61,21 @@ fn partial_damage_on_panned_board_translates_only_canvas_replay_bounds() {
 }
 
 #[test]
+fn offscreen_panned_damage_stays_bounded_until_shape_replay() {
+    let mut input = prepared();
+    input.canvas.transform_active = true;
+    input.canvas.origin = (-12.0, 8.0);
+    input.damage_screen = vec![rect(-200, 30, 10, 10)];
+
+    let plan = plan_frame(input);
+    assert_eq!(
+        plan.damage.world,
+        vec![rect(-212, 38, 10, 10)],
+        "an empty world list would request unbounded replay"
+    );
+}
+
+#[test]
 fn fractional_zoom_rounds_world_extent_up_and_negative_origin_down() {
     for (zoom, width, height) in [(1.5, 68, 53), (0.75, 135, 106)] {
         let mut input = prepared();

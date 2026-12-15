@@ -386,10 +386,7 @@ fn render_committed_canvas_shapes(
     mut perf: Option<&mut PerfRenderBreakdown>,
 ) -> Result<()> {
     let ctx = canvas.cairo;
-    let width = canvas.geometry.width;
-    let height = canvas.geometry.height;
     let damage_world = canvas.damage_world;
-    let canvas_transform_active = canvas.canvas.transform_active;
     let text_halo_enabled = canvas.canvas.text_halo_enabled;
     if layer_cache_ready && layer_cache.blit(ctx) {
         debug!("Rendered committed shapes from layer cache");
@@ -420,7 +417,9 @@ fn render_committed_canvas_shapes(
             text_halo_enabled,
         );
     };
-    let Some(bounds) = union_damage_bounds(damage_world) else {
+    // Only an originally empty list requests unbounded replay. Nonempty
+    // damage entirely outside the viewport needs no committed shapes.
+    if damage_world.is_empty() {
         for shape in shapes {
             render_shape(shape);
         }
@@ -429,10 +428,11 @@ fn render_committed_canvas_shapes(
             perf.shapes_rendered = shapes.len();
         }
         return Ok(());
+    }
+    let Some(view) = canvas.canvas.visible_world_rect(canvas.geometry) else {
+        return Ok(());
     };
-    let Some(safe_bounds) =
-        safe_shape_damage_bounds(bounds, width, height, canvas_transform_active)
-    else {
+    let Some(safe_bounds) = safe_shape_damage_bounds(damage_world, view) else {
         return Ok(());
     };
     let mut shapes_rendered = 0usize;
@@ -452,57 +452,48 @@ fn render_committed_canvas_shapes(
     Ok(())
 }
 
-fn union_damage_bounds(regions: &[Rect]) -> Option<Rect> {
-    regions.iter().copied().reduce(|union, region| {
-        let min_x = union.x.min(region.x);
-        let min_y = union.y.min(region.y);
-        let max_x = union
-            .x
-            .saturating_add(union.width)
-            .max(region.x.saturating_add(region.width));
-        let max_y = union
-            .y
-            .saturating_add(union.height)
-            .max(region.y.saturating_add(region.height));
-        Rect {
-            x: min_x,
-            y: min_y,
-            width: max_x - min_x,
-            height: max_y - min_y,
-        }
-    })
+fn right(rect: Rect) -> i64 {
+    i64::from(rect.x) + i64::from(rect.width)
 }
 
-fn safe_shape_damage_bounds(
-    bounds: Rect,
-    width: u32,
-    height: u32,
-    canvas_transform_active: bool,
-) -> Option<Rect> {
-    let margin = 2;
-    let x = bounds.x.saturating_sub(margin);
-    let y = bounds.y.saturating_sub(margin);
-    let width_with_margin = bounds.width.saturating_add(margin * 2);
-    let height_with_margin = bounds.height.saturating_add(margin * 2);
-    if canvas_transform_active {
-        return Rect::new(x, y, width_with_margin, height_with_margin);
+fn bottom(rect: Rect) -> i64 {
+    i64::from(rect.y) + i64::from(rect.height)
+}
+
+fn safe_shape_damage_bounds(regions: &[Rect], view: Rect) -> Option<Rect> {
+    // Union only visible regions. Two off-screen regions on opposite sides
+    // of the board must not turn into a full viewport of work.
+    let mut visible = regions
+        .iter()
+        .copied()
+        .filter(|r| rects_intersect(*r, view));
+    let first = visible.next()?;
+    let (mut min_x, mut min_y) = (first.x, first.y);
+    let (mut max_x, mut max_y) = (right(first), bottom(first));
+    for region in visible {
+        min_x = min_x.min(region.x);
+        min_y = min_y.min(region.y);
+        max_x = max_x.max(right(region));
+        max_y = max_y.max(bottom(region));
     }
-    let x = x.max(0);
-    let y = y.max(0);
+
+    // Clip before narrowing the span so a distant edge cannot truncate
+    // visible damage. The result is at most as large as the view.
+    let x = min_x.saturating_sub(2).max(view.x);
+    let y = min_y.saturating_sub(2).max(view.y);
     Rect::new(
         x,
         y,
-        width_with_margin.min((width as i32).saturating_sub(x)),
-        height_with_margin.min((height as i32).saturating_sub(y)),
+        i32::try_from((max_x + 2).min(right(view)) - i64::from(x)).ok()?,
+        i32::try_from((max_y + 2).min(bottom(view)) - i64::from(y)).ok()?,
     )
 }
 
 fn rects_intersect(a: Rect, b: Rect) -> bool {
-    let a_right = a.x.saturating_add(a.width);
-    let a_bottom = a.y.saturating_add(a.height);
-    let b_right = b.x.saturating_add(b.width);
-    let b_bottom = b.y.saturating_add(b.height);
-    !(a.x >= b_right || a_right <= b.x || a.y >= b_bottom || a_bottom <= b.y)
+    i64::from(a.x) < right(b)
+        && right(a) > i64::from(b.x)
+        && i64::from(a.y) < bottom(b)
+        && bottom(a) > i64::from(b.y)
 }
 
 fn provisional_point_count(stroke: &ProvisionalToolStroke<'_>) -> usize {
@@ -521,30 +512,65 @@ fn provisional_point_count(stroke: &ProvisionalToolStroke<'_>) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{rects_intersect, safe_shape_damage_bounds, union_damage_bounds};
+    use super::{rects_intersect, safe_shape_damage_bounds};
     use crate::util::Rect;
 
     #[test]
     fn damage_union_covers_every_region() {
+        let view = Rect::new(-100, -100, 200, 200).unwrap();
         assert_eq!(
-            union_damage_bounds(&[
-                Rect::new(10, 20, 30, 40).unwrap(),
-                Rect::new(-5, 50, 20, 10).unwrap(),
-            ]),
-            Rect::new(-5, 20, 45, 40)
+            safe_shape_damage_bounds(
+                &[
+                    Rect::new(10, 20, 30, 40).unwrap(),
+                    Rect::new(-5, 50, 20, 10).unwrap(),
+                ],
+                view
+            ),
+            Rect::new(-7, 18, 49, 44),
+            "replay bounds include the two-pixel margin around every visible region"
         );
     }
 
     #[test]
-    fn shape_damage_margin_clamps_only_in_screen_space() {
-        let bounds = Rect::new(0, 0, 10, 10).unwrap();
+    fn damage_margin_is_clipped_to_the_visible_canvas() {
+        let damage = [Rect::new(0, 0, 10, 10).unwrap()];
         assert_eq!(
-            safe_shape_damage_bounds(bounds, 100, 100, false),
-            Rect::new(0, 0, 14, 14)
+            safe_shape_damage_bounds(&damage, Rect::new(0, 0, 100, 100).unwrap()),
+            Rect::new(0, 0, 12, 12),
+            "clipping the top and left must not extend the opposite edges"
         );
         assert_eq!(
-            safe_shape_damage_bounds(bounds, 100, 100, true),
-            Rect::new(-2, -2, 14, 14)
+            safe_shape_damage_bounds(&damage, Rect::new(-95, 4, 100, 100).unwrap()),
+            Rect::new(-2, 4, 7, 8),
+            "only the visible portion of a panned region needs replay"
+        );
+    }
+
+    #[test]
+    fn opposite_offscreen_regions_do_not_trigger_replay() {
+        let view = Rect::new(-12, 8, 100, 100).unwrap();
+        let distant = [
+            Rect::new(i32::MIN, i32::MIN, 10, 10).unwrap(),
+            Rect::new(i32::MAX - 5, i32::MAX - 5, 10, 10).unwrap(),
+        ];
+        assert_eq!(
+            safe_shape_damage_bounds(&distant, view),
+            None,
+            "damage outside the panned view needs no shape replay"
+        );
+    }
+
+    #[test]
+    fn damage_spanning_both_coordinate_limits_preserves_the_visible_union() {
+        let view = Rect::new(-10, -10, 20, 20).unwrap();
+        let damage = [
+            Rect::new(i32::MIN, i32::MIN, i32::MAX, i32::MAX).unwrap(),
+            Rect::new(-1, -1, i32::MAX, i32::MAX).unwrap(),
+        ];
+        assert_eq!(
+            safe_shape_damage_bounds(&damage, view),
+            Some(view),
+            "a union wider than i32 must cover both halves of the viewport"
         );
     }
 

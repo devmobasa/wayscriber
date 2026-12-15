@@ -84,6 +84,25 @@ pub(super) struct CanvasFrame {
     pub(super) layer_cache: LayerCacheUse,
 }
 
+impl CanvasFrame {
+    pub(super) fn visible_world_rect(&self, geometry: &FrameGeometry) -> Option<Rect> {
+        let (origin, zoom) = if self.transform_active {
+            (
+                self.origin,
+                self.zoom_scale.unwrap_or(1.0).max(f64::MIN_POSITIVE),
+            )
+        } else {
+            ((0.0, 0.0), 1.0)
+        };
+        Rect::new(
+            origin.0.floor() as i32,
+            origin.1.floor() as i32,
+            (f64::from(geometry.width) / zoom).ceil() as i32,
+            (f64::from(geometry.height) / zoom).ceil() as i32,
+        )
+    }
+}
+
 /// Values sampled by preparation after successful buffer acquisition.
 /// Slot history and empty-damage fallback remain with the mutable preparer.
 pub(super) struct PreparedFrame {
@@ -139,6 +158,7 @@ pub(super) fn plan_frame(prepared: PreparedFrame) -> FramePlan {
         && canvas.zoom_scale.is_none()
         && prepared.full_damage_reason.is_none()
     {
+        // Without zoom the origin is the board's integer view offset.
         let (x, y) = (canvas.origin.0 as i32, canvas.origin.1 as i32);
         prepared
             .damage_screen
@@ -150,17 +170,10 @@ pub(super) fn plan_frame(prepared: PreparedFrame) -> FramePlan {
             })
             .collect()
     } else if canvas.transform_active {
-        let zoom = canvas.zoom_scale.unwrap_or(1.0).max(f64::MIN_POSITIVE);
-        let view_width = (f64::from(prepared.geometry.width) / zoom).ceil() as i32;
-        let view_height = (f64::from(prepared.geometry.height) / zoom).ceil() as i32;
-        Rect::new(
-            canvas.origin.0.floor() as i32,
-            canvas.origin.1.floor() as i32,
-            view_width,
-            view_height,
-        )
-        .map(|rect| vec![rect])
-        .unwrap_or_default()
+        canvas
+            .visible_world_rect(&prepared.geometry)
+            .into_iter()
+            .collect()
     } else {
         prepared.damage_screen.clone()
     };

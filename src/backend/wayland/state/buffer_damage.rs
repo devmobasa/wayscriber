@@ -423,7 +423,8 @@ fn try_merge_rects(a: &Rect, b: &Rect) -> Option<Rect> {
     let min_y = a.y.min(b.y);
     let max_x = a_right.max(b_right);
     let max_y = a_bottom.max(b_bottom);
-    Rect::new(min_x, min_y, max_x - min_x, max_y - min_y)
+    // Keep both regions if a single rectangle cannot represent their union.
+    Rect::from_min_max(min_x, min_y, max_x, max_y)
 }
 
 fn ranges_touch_or_overlap(a_start: i32, a_end: i32, b_start: i32, b_end: i32) -> bool {
@@ -443,6 +444,20 @@ mod tests {
     // Test pool identity constants
     const TEST_GEN: u64 = 1;
     const TEST_SIZE: usize = 1_000_000;
+
+    #[test]
+    fn adjacent_damage_that_exceeds_i32_stays_split() {
+        let regions = [
+            Rect::new(i32::MIN, 0, i32::MAX, 8).unwrap(),
+            Rect::new(-1, 0, 10, 8).unwrap(),
+        ];
+        let mut merged = regions.to_vec();
+        merge_damage_regions(&mut merged);
+        assert_eq!(
+            merged, regions,
+            "merging must preserve both ends of a wide span"
+        );
+    }
 
     #[test]
     fn new_slot_gets_full_damage() {
