@@ -258,6 +258,18 @@ fn eraser_brush_outline_eligibility_tracks_mode_tool_focus_and_drawing() {
         fixture.state.eraser_brush_outline_eligible(),
         "an active brush eraser drag keeps the outline visible"
     );
+
+    fixture.state.input_state.toggle_help_overlay();
+    assert!(
+        !fixture.state.eraser_brush_outline_eligible(),
+        "help hides the outline even when opened during a brush drag"
+    );
+
+    fixture.state.input_state.close_help_overlay();
+    assert!(
+        fixture.state.eraser_brush_outline_eligible(),
+        "closing help reveals the outline for the ongoing drag"
+    );
 }
 
 #[test]

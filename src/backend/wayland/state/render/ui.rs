@@ -670,17 +670,14 @@ impl WaylandState {
             || self.pointer.board_pan_active()
             || self.input_state.style.eraser_mode != EraserMode::Brush
             || self.input_state.active_tool() != Tool::Eraser
+            || self.input_state.engaged_modal().is_some()
+            || self.input_state.screen_modal_is_active()
         {
             return false;
         }
 
         match self.input_state.state {
-            DrawingState::Idle => {
-                self.has_cursor_focus()
-                    && !self.cursor_blocked_by_toolbar()
-                    && self.input_state.engaged_modal().is_none()
-                    && !self.input_state.screen_modal_is_active()
-            }
+            DrawingState::Idle => self.has_cursor_focus() && !self.cursor_blocked_by_toolbar(),
             DrawingState::Drawing {
                 tool: Tool::Eraser, ..
             } => true,
