@@ -176,8 +176,8 @@ impl ViewState {
         let (origin_x, origin_y) = self.canvas_origin(board_offset);
         let min_x = ((f64::from(rect.x) - origin_x) * scale).floor() as i32;
         let min_y = ((f64::from(rect.y) - origin_y) * scale).floor() as i32;
-        let max_x = ((f64::from(rect.x + rect.width) - origin_x) * scale).ceil() as i32;
-        let max_y = ((f64::from(rect.y + rect.height) - origin_y) * scale).ceil() as i32;
+        let max_x = ((f64::from(rect.x) + f64::from(rect.width) - origin_x) * scale).ceil() as i32;
+        let max_y = ((f64::from(rect.y) + f64::from(rect.height) - origin_y) * scale).ceil() as i32;
         Rect::from_min_max(min_x, min_y, max_x, max_y)
     }
 
@@ -232,6 +232,19 @@ mod tests {
 
         assert!(!view.set_zoom_status(false, false, 1.0, (f64::EPSILON, 0.0)));
         assert!(view.set_zoom_status(false, false, 1.0, (f64::EPSILON * 2.0, 0.0)));
+    }
+
+    #[test]
+    fn canvas_rect_extending_past_i32_max_keeps_its_screen_extents() {
+        let view = ViewState::default();
+        let origin = f64::from(i32::MAX - 20);
+        let rect = Rect::new(i32::MAX - 5, i32::MAX - 8, 10, 12).unwrap();
+
+        assert_eq!(
+            view.screen_rect_for_canvas((origin, origin), rect),
+            Rect::new(15, 12, 10, 12),
+            "both far edges must survive translation back into screen coordinates"
+        );
     }
 
     #[test]

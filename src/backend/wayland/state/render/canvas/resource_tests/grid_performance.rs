@@ -105,7 +105,7 @@ fn board_grid_consumers_performance() {
                                 origin: request.origin,
                                 zoom_scale: None,
                                 text_halo_enabled: request.text_halo_enabled,
-                                layer_cache_eligible: true,
+                                layer_cache: LayerCacheUse::ReuseOrRebuild,
                             };
                             let canvas = CanvasRenderCtx {
                                 cairo: &ctx,

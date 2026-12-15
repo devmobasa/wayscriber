@@ -142,6 +142,7 @@ impl WaylandState {
     ) -> PerfDamageDiagnostics {
         let logical_width = geometry.width.min(i32::MAX as u32) as i32;
         let logical_height = geometry.height.min(i32::MAX as u32) as i32;
+        let screen_damage_only = self.input_state.dirty_tracker.has_only_screen_regions();
         let input_damage_report = self.input_state.take_dirty_region_report();
         let input_damage = input_damage_report.regions;
         let input_full_reason = input_full_damage_reason(input_damage_report.full_reason);
@@ -205,7 +206,10 @@ impl WaylandState {
             .with_blocked_feedback(animation.blocked_feedback);
         let ui_effect_damage =
             self.collect_ui_effect_damage(ui_effects, geometry.width, geometry.height);
-        if let Some(reason) = self.render_force_full_damage_reason().or(input_full_reason) {
+        if let Some(reason) = self
+            .render_force_full_damage_reason(screen_damage_only)
+            .or(input_full_reason)
+        {
             self.buffer_damage.mark_all_full(reason);
         } else {
             self.buffer_damage.add_regions(input_damage);
@@ -214,10 +218,13 @@ impl WaylandState {
         diagnostics
     }
 
-    fn render_force_full_damage_reason(&self) -> Option<FullDamageReason> {
+    fn render_force_full_damage_reason(
+        &self,
+        screen_damage_only: bool,
+    ) -> Option<FullDamageReason> {
         if self.zoom.active {
             Some(FullDamageReason::Zoom)
-        } else if self.canvas_transform_active() {
+        } else if self.canvas_transform_active() && !screen_damage_only {
             Some(FullDamageReason::BoardPan)
         } else if self
             .spotlight

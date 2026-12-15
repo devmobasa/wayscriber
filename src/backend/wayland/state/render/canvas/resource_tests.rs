@@ -84,6 +84,18 @@ fn paint(
     inputs: CanvasLayerInputs,
     cached: bool,
 ) -> Vec<u8> {
+    paint_damage(measurer, shapes, layer, caches, inputs, cached, &[])
+}
+
+fn paint_damage(
+    measurer: &TextMeasurer,
+    shapes: &[DrawnShape],
+    layer: &CanvasLayerCache,
+    caches: &mut RenderCaches,
+    inputs: CanvasLayerInputs,
+    cached: bool,
+    damage_world: &[Rect],
+) -> Vec<u8> {
     let geometry = FrameGeometry::new(inputs.width, inputs.height, inputs.scale);
     let mut surface = cairo::ImageSurface::create(
         cairo::Format::ARgb32,
@@ -95,6 +107,18 @@ fn paint(
         let cairo = cairo::Context::new(&surface).unwrap();
         cairo.scale(f64::from(inputs.scale), f64::from(inputs.scale));
         cairo.translate(-inputs.origin.0, -inputs.origin.1);
+        for rect in damage_world {
+            cairo.rectangle(
+                f64::from(rect.x),
+                f64::from(rect.y),
+                f64::from(rect.width),
+                f64::from(rect.height),
+            );
+        }
+        if !damage_world.is_empty() {
+            cairo.clip();
+        }
+
         let frame = CanvasFrame {
             draw_committed: true,
             render_transients: false,
@@ -102,13 +126,17 @@ fn paint(
             origin: inputs.origin,
             zoom_scale: None,
             text_halo_enabled: inputs.text_halo_enabled,
-            layer_cache_eligible: true,
+            layer_cache: if damage_world.is_empty() {
+                LayerCacheUse::ReuseOrRebuild
+            } else {
+                LayerCacheUse::ReuseOnly
+            },
         };
         let canvas = CanvasRenderCtx {
             cairo: &cairo,
             geometry: &geometry,
             canvas: &frame,
-            damage_world: &[],
+            damage_world,
             now: Instant::now(),
         };
         let mut backdrop = background::CanvasEraserContext::for_board(inputs.background);
@@ -125,6 +153,12 @@ fn paint(
             Some(&mut perf),
         )
         .unwrap();
+        if !damage_world.is_empty() {
+            assert_eq!(
+                perf.canvas_layer_cache_used, cached,
+                "partial pass must exercise the requested render path"
+            );
+        }
         if perf.canvas_layer_cache_used {
             assert!(
                 backdrop.replay_context().pattern.is_none(),
@@ -154,6 +188,97 @@ fn fresh_baked(shapes: &[DrawnShape], request: CanvasLayerInputs) -> Vec<u8> {
     let mut caches = RenderCaches::default();
     assert!(layer.ensure(&measurer, &mut caches, shapes, request));
     paint(&measurer, shapes, &layer, &mut caches, request, true)
+}
+
+#[test]
+fn partial_cache_misses_preserve_the_baked_layer() {
+    let measurer = TextMeasurer::default();
+    let mut layer = CanvasLayerCache::new();
+    let mut caches = RenderCaches::default();
+    let shapes = shapes();
+    let initial = inputs();
+    assert!(
+        layer.ensure(&measurer, &mut caches, &shapes, initial),
+        "fixture must bake"
+    );
+    assert!(
+        layer.is_current(&shapes, initial),
+        "a fresh bake must be reusable"
+    );
+
+    let edited = CanvasLayerInputs {
+        generation: initial.generation + 1,
+        ..initial
+    };
+    let distant = CanvasLayerInputs {
+        origin: (600.0, 0.0),
+        ..initial
+    };
+    assert!(
+        !layer.is_current(&shapes, edited),
+        "edits invalidate the baked pixels"
+    );
+    assert!(
+        !layer.is_current(&shapes[1..], initial),
+        "shape count matters even with the same last ID"
+    );
+    assert!(
+        !layer.is_current(&shapes, distant),
+        "the layer must cover the entire view"
+    );
+    assert!(
+        layer.is_current(&shapes, initial),
+        "read-only misses must retain the original layer"
+    );
+}
+
+#[test]
+fn partial_panned_blit_matches_clipped_direct_replay() {
+    let measurer = TextMeasurer::default();
+    let mut layer = CanvasLayerCache::new();
+    let mut caches = RenderCaches::default();
+    let shapes = shapes();
+    let initial = inputs();
+    assert!(
+        layer.ensure(&measurer, &mut caches, &shapes, initial),
+        "fixture must bake"
+    );
+
+    let panned = CanvasLayerInputs {
+        origin: (-7.0, 2.0),
+        ..initial
+    };
+    let damage = [Rect::new(1, 4, 18, 8).unwrap()];
+    let current = layer.is_current(&shapes, panned);
+    assert!(current, "a short pan stays within the baked margin");
+    let cached = paint_damage(
+        &measurer,
+        &shapes,
+        &layer,
+        &mut caches,
+        panned,
+        current,
+        &damage,
+    );
+    let direct = paint_damage(
+        &measurer,
+        &shapes,
+        &layer,
+        &mut caches,
+        panned,
+        false,
+        &damage,
+    );
+
+    assert_pixels_match(&cached, &direct, "partial pan");
+    assert!(
+        cached[..4].iter().all(|&b| b == 0),
+        "the clip leaves outside pixels untouched"
+    );
+    assert!(
+        cached.iter().any(|&b| b != 0),
+        "the damaged area must be painted"
+    );
 }
 
 #[test]
@@ -364,7 +489,7 @@ fn measure_sparse_damage_scan() {
         origin: (0.0, 0.0),
         zoom_scale: None,
         text_halo_enabled: true,
-        layer_cache_eligible: false,
+        layer_cache: LayerCacheUse::Off,
     };
     let damage = [Rect {
         x: 0,

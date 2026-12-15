@@ -26,7 +26,7 @@ impl InputState {
     /// Clears any cached provisional shape bounds and marks their damage region.
     pub(crate) fn clear_provisional_dirty(&mut self) {
         if let Some(prev) = self.pointer.take_provisional_bounds() {
-            self.dirty_tracker.mark_rect(prev);
+            self.mark_canvas_damage(prev);
         }
     }
 
@@ -47,7 +47,7 @@ impl InputState {
                 self.compute_append_only_provisional_damage()
         {
             for region in append_regions {
-                self.dirty_tracker.mark_rect(region);
+                self.mark_canvas_damage(region);
             }
             self.pointer.union_provisional_bounds(append_bounds);
             return;
@@ -59,11 +59,11 @@ impl InputState {
         if new_bounds != previous
             && let Some(prev) = previous
         {
-            self.dirty_tracker.mark_rect(prev);
+            self.mark_canvas_damage(prev);
         }
 
         if let Some(bounds) = new_bounds {
-            self.dirty_tracker.mark_rect(bounds);
+            self.mark_canvas_damage(bounds);
         }
         self.pointer.replace_provisional_bounds(new_bounds);
     }
@@ -75,8 +75,17 @@ impl InputState {
     pub(crate) fn mark_current_provisional_dirty_full_with(&mut self, measurer: &TextMeasurer) {
         let (current_x, current_y) = self.pointer.canvas();
         if let Some(bounds) = self.compute_provisional_bounds(measurer, current_x, current_y) {
-            self.dirty_tracker.mark_rect(bounds);
+            self.mark_canvas_damage(bounds);
             self.pointer.union_provisional_bounds(bounds);
+        }
+    }
+
+    /// Maps canvas bounds before adding them to the screen's damage tracker.
+    pub(crate) fn mark_canvas_damage(&mut self, bounds: Rect) {
+        if let Some(screen_rect) = self.screen_rect_for_canvas(bounds) {
+            self.dirty_tracker.mark_screen_rect(screen_rect);
+        } else {
+            self.dirty_tracker.mark_full();
         }
     }
 

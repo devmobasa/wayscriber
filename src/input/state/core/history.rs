@@ -1,6 +1,7 @@
 use super::base::InputState;
 use crate::draw::frame::UndoAction;
 use crate::draw::{Frame, TextMeasurer};
+use crate::util::Rect;
 
 impl InputState {
     /// Applies side effects after an undoable action mutates the frame.
@@ -51,7 +52,7 @@ impl InputState {
         match action {
             UndoAction::Create { shapes } | UndoAction::Delete { shapes } => {
                 for (_, shape) in shapes {
-                    self.dirty_tracker.mark_shape_with(&shape.shape, measurer);
+                    self.mark_history_bounds(shape.shape.bounding_box_with(measurer));
                 }
             }
             UndoAction::Modify {
@@ -60,8 +61,8 @@ impl InputState {
                 shape_id,
                 ..
             } => {
-                self.dirty_tracker.mark_shape_with(&before.shape, measurer);
-                self.dirty_tracker.mark_shape_with(&after.shape, measurer);
+                self.mark_history_bounds(before.shape.bounding_box_with(measurer));
+                self.mark_history_bounds(after.shape.bounding_box_with(measurer));
                 self.invalidate_hit_cache_for_with(measurer, *shape_id);
             }
             UndoAction::ModifyImageBounds {
@@ -69,13 +70,13 @@ impl InputState {
                 before,
                 after,
             } => {
-                self.dirty_tracker.mark_optional_rect(before.bounding_box());
-                self.dirty_tracker.mark_optional_rect(after.bounding_box());
+                self.mark_history_bounds(before.bounding_box());
+                self.mark_history_bounds(after.bounding_box());
                 self.invalidate_hit_cache_for_with(measurer, *shape_id);
             }
             UndoAction::Reorder { shape_id, .. } => {
                 if let Some(shape) = self.boards.active_frame().shape(*shape_id) {
-                    self.dirty_tracker.mark_shape_with(&shape.shape, measurer);
+                    self.mark_history_bounds(shape.shape.bounding_box_with(measurer));
                     self.invalidate_hit_cache_for_with(measurer, *shape_id);
                 }
             }
@@ -84,6 +85,14 @@ impl InputState {
                     self.mark_dirty_from_action(measurer, action);
                 }
             }
+        }
+    }
+
+    fn mark_history_bounds(&mut self, bounds: Option<Rect>) {
+        if bounds.is_some() {
+            self.mark_selection_dirty_region(bounds);
+        } else {
+            self.dirty_tracker.mark_full();
         }
     }
 
@@ -112,6 +121,7 @@ impl InputState {
 
 #[cfg(test)]
 mod tests {
+    use crate::input::BOARD_ID_BLACKBOARD;
     use crate::input::state::test_support;
 
     use super::*;
@@ -140,6 +150,48 @@ mod tests {
                 a: 1.0,
             },
             thick: 2.0,
+        }
+    }
+
+    #[test]
+    fn undo_and_redo_on_a_panned_board_track_screen_damage() {
+        let mut state = make_state();
+        state.switch_board(BOARD_ID_BLACKBOARD);
+        state.boards.active_frame_mut().set_view_offset(-62, 905);
+        let frame = state.boards.active_frame_mut();
+        let id = frame.add_shape(rect(40, 930));
+        let shape = frame
+            .shape(id)
+            .expect("test shape was just created")
+            .clone();
+        frame.push_undo_action(
+            UndoAction::Create {
+                shapes: vec![(0, shape)],
+            },
+            100,
+        );
+        let _ = state.take_dirty_regions();
+        let measurer = TextMeasurer::default();
+
+        for (step, exists) in [
+            (
+                Frame::undo_last as fn(&mut Frame) -> Option<UndoAction>,
+                false,
+            ),
+            (Frame::redo_last, true),
+        ] {
+            assert!(state.step_history_with(&measurer, step));
+            assert_eq!(state.boards.active_frame().shape(id).is_some(), exists);
+            assert!(state.dirty_tracker.has_only_screen_regions());
+            let damage = state.take_dirty_region_report();
+            assert_eq!(damage.full_reason, None);
+            assert!(damage.regions.iter().any(|rect| rect.contains(107, 30)));
+            assert!(
+                damage
+                    .regions
+                    .iter()
+                    .all(|rect| rect.width < 100 && rect.height < 60)
+            );
         }
     }
 

@@ -1,4 +1,5 @@
 use crate::draw::ShapeId;
+use crate::input::BOARD_ID_BLACKBOARD;
 use crate::ui_text::UiTextEngine;
 
 use super::*;
@@ -220,4 +221,24 @@ fn a_selection_without_chrome_bounds_still_repaints_its_visible_members() {
         chrome_of(&state, visible),
         "previous visible member",
     );
+}
+
+#[test]
+fn dragging_selection_on_panned_board_damages_old_and_new_screen_positions() {
+    let mut state = damage_state();
+    state.switch_board(BOARD_ID_BLACKBOARD);
+    state.boards.active_frame_mut().set_view_offset(-62, 905);
+    let id = add_filled_rect(&mut state, 70, 1100);
+    state.on_key_press(Key::Alt);
+    state.on_mouse_press(MouseButton::Left, 88, 1115);
+    let _ = state.take_dirty_regions();
+    let old = state.screen_rect_for_canvas(chrome_of(&state, id)).unwrap();
+    state.on_mouse_motion(108, 1135);
+    let new = state.screen_rect_for_canvas(chrome_of(&state, id)).unwrap();
+
+    assert_ne!(old, new);
+    let damage = state.take_dirty_region_report();
+    assert_eq!(damage.full_reason, None);
+    assert_damage_covers(&damage.regions, old, "old screen");
+    assert_damage_covers(&damage.regions, new, "new screen");
 }

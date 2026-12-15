@@ -88,7 +88,7 @@ impl WaylandState {
         let height = self.surface.height().min(i32::MAX as u32) as i32;
         for pos in [previous, next].into_iter().flatten() {
             if let Some(rect) = stylus_cursor_damage_rect(pos, width, height) {
-                self.input_state.dirty_tracker.mark_rect(rect);
+                self.input_state.dirty_tracker.mark_screen_rect(rect);
             } else if width <= 0 || height <= 0 {
                 self.input_state.dirty_tracker.mark_full();
             }

@@ -41,15 +41,38 @@ fn untransformed_damage_preserves_screen_regions_and_scales_only_buffer_regions(
 }
 
 #[test]
-fn pan_uses_world_viewport_while_compositor_damage_stays_in_screen_space() {
+fn partial_damage_on_panned_board_translates_only_canvas_replay_bounds() {
     let mut input = prepared();
     input.canvas.transform_active = true;
-    input.canvas.origin = (-12.25, 8.75);
+    input.canvas.origin = (-12.0, 8.0);
     let plan = plan_frame(input);
-    assert_eq!(plan.damage.world, vec![rect(-13, 8, 101, 79)]);
+    assert_eq!(
+        plan.damage.world,
+        vec![rect(-9, 15, 11, 13), rect(58, 58, 9, 8)]
+    );
     assert_eq!(plan.damage.screen[0], rect(3, 7, 11, 13));
     assert_eq!(plan.damage.buffer[0], rect(6, 14, 22, 26));
-    assert_eq!(plan.canvas.origin, (-12.25, 8.75));
+    assert_eq!(plan.canvas.origin, (-12.0, 8.0));
+    assert_eq!(
+        plan.canvas.layer_cache,
+        LayerCacheUse::ReuseOnly,
+        "partial panned damage may reuse a layer but must never rebuild it"
+    );
+}
+
+#[test]
+fn offscreen_panned_damage_stays_bounded_until_shape_replay() {
+    let mut input = prepared();
+    input.canvas.transform_active = true;
+    input.canvas.origin = (-12.0, 8.0);
+    input.damage_screen = vec![rect(-200, 30, 10, 10)];
+
+    let plan = plan_frame(input);
+    assert_eq!(
+        plan.damage.world,
+        vec![rect(-212, 38, 10, 10)],
+        "an empty world list would request unbounded replay"
+    );
 }
 
 #[test]
@@ -89,12 +112,18 @@ fn empty_damage_is_not_replaced_or_given_a_new_full_damage_reason() {
 }
 
 #[test]
-fn transformed_world_viewport_does_not_depend_on_screen_damage() {
+fn full_transformed_world_viewport_does_not_depend_on_screen_damage() {
     let mut input = prepared();
     input.damage_screen.clear();
     input.canvas.transform_active = true;
+    input.full_damage_reason = Some(FullDamageReason::BoardPan);
     let plan = plan_frame(input);
     assert_eq!(plan.damage.world, vec![rect(0, 0, 101, 79)]);
+    assert_eq!(
+        plan.canvas.layer_cache,
+        LayerCacheUse::ReuseOrRebuild,
+        "full panned frames can refresh a stale layer"
+    );
     assert!(plan.damage.screen.is_empty());
     assert!(plan.damage.buffer.is_empty());
 }
@@ -168,10 +197,10 @@ fn suppression_policy_covers_transparent_and_opaque_boards() {
 #[test]
 fn picker_drawings_option_controls_committed_shapes_but_disables_transients_and_cache() {
     for (picker, include_drawings, committed, transients, cache) in [
-        (false, false, true, true, true),
-        (false, true, true, true, true),
-        (true, false, false, false, false),
-        (true, true, true, false, false),
+        (false, false, true, true, LayerCacheUse::ReuseOnly),
+        (false, true, true, true, LayerCacheUse::ReuseOnly),
+        (true, false, false, false, LayerCacheUse::Off),
+        (true, true, true, false, LayerCacheUse::Off),
     ] {
         let mut input = prepared();
         input.canvas.capture_picker_active = picker;
@@ -179,7 +208,10 @@ fn picker_drawings_option_controls_committed_shapes_but_disables_transients_and_
         let plan = plan_frame(input);
         assert_eq!(plan.canvas.draw_committed, committed);
         assert_eq!(plan.canvas.render_transients, transients);
-        assert_eq!(plan.canvas.layer_cache_eligible, cache);
+        assert_eq!(
+            plan.canvas.layer_cache, cache,
+            "picker frames bypass the board layer"
+        );
     }
 }
 
@@ -190,7 +222,11 @@ fn unavailable_cache_and_suppressed_transients_remain_disabled_outside_picker() 
     input.visibility = FrameVisibility::new(OverlaySuppression::Capture, true);
     let plan = plan_frame(input);
     assert!(plan.canvas.draw_committed);
-    assert!(!plan.canvas.layer_cache_eligible);
+    assert_eq!(
+        plan.canvas.layer_cache,
+        LayerCacheUse::Off,
+        "unusable layers stay disabled"
+    );
     assert!(!plan.canvas.render_transients);
 }
 
