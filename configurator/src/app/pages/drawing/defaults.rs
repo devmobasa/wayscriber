@@ -10,6 +10,12 @@ use super::{validate_f64_range, validate_usize_min, validate_usize_range};
 
 pub(super) fn build(page: &mut PageBuilder) {
     page.group_in_area(tr("Drawing defaults"), SearchArea::DrawingDefaults)
+        .switch_row(
+            tr("Share active color across tools"),
+            tr("Keeps the current color when switching drawing tools instead of remembering a separate color per tool. Each tool still remembers its own thickness."),
+            |app| app.draft.drawing_share_tool_color,
+            |value| Message::ToggleChanged(ToggleField::DrawingShareToolColor, value),
+        )
         .entry_row_validated(
             tr("Thickness (px)"),
             |app| app.draft.drawing_default_thickness.clone(),

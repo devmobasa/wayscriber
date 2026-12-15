@@ -235,6 +235,10 @@ Controls the default appearance of annotations.
 # Or RGB array: [255, 0, 0] (or RGBA: [255, 0, 0, 128])
 default_color = "red"
 
+# Share the active color across drawing tools (false = each tool remembers its own color)
+# Each tool still remembers its own thickness when enabled.
+share_tool_color = false
+
 # Default pen thickness in pixels (1.0 - 50.0)
 default_thickness = 3.0
 

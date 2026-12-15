@@ -1134,6 +1134,12 @@ backup_retention = 1
 # Or RGB array: [255, 0, 0], or RGBA array: [255, 0, 0, 128]
 default_color = "red"
 
+# Share the active drawing color across tools instead of remembering a separate
+# color per tool. When true, switching tools or holding a drag-tool modifier
+# keeps the current color while each tool continues to remember its own
+# thickness.
+share_tool_color = false
+
 # Default pen thickness in pixels (1.0 - 50.0)
 default_thickness = 3.0
 

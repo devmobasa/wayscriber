@@ -67,6 +67,7 @@ impl ConfigDraft {
             config_revision: None,
 
             drawing_color: ColorInput::from_color(&config.drawing.default_color),
+            drawing_share_tool_color: config.drawing.share_tool_color,
             drawing_quick_colors: QuickColorsDraft::from_config(&config.drawing.quick_colors),
             drawing_default_thickness: format_float(config.drawing.default_thickness),
             drawing_default_eraser_size: format_float(config.drawing.default_eraser_size),

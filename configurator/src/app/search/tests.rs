@@ -119,6 +119,9 @@ fn exact_drawing_default_labels_match_defaults_section() {
     for query in [
         "font size pt",
         "eraser size px",
+        "share active color across tools",
+        "share_tool_color",
+        "keep color when switching tools",
         "shape pen sensitivity",
         "shape recognition",
         "name recognized shape pen shapes",

@@ -90,6 +90,10 @@ pub(super) const DRAWING_COLOR_TERMS: &[&str] = &[
 pub(super) const DRAWING_DEFAULT_TERMS: &[&str] = &[
     "drawing",
     "pen",
+    "share active color across tools",
+    "share_tool_color",
+    "keep color when switching tools",
+    "per-tool color",
     "thickness",
     "thickness px",
     "font size pt",

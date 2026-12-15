@@ -21,6 +21,7 @@ pub(crate) const RECENT_COLORS_CAP: usize = 6;
 #[derive(Debug, Clone)]
 pub(crate) struct DrawingStyle {
     pub(crate) current_color: Color,
+    pub(crate) share_tool_color: bool,
     pub(crate) quick_colors: QuickColorPalette,
     pub(crate) recent_colors: Vec<Color>,
     pub(crate) current_thickness: f64,
@@ -68,6 +69,7 @@ impl From<(&DrawingConfig, &ArrowConfig, &SpotlightConfig)> for DrawingStyle {
 
         Self {
             current_color,
+            share_tool_color: drawing.share_tool_color,
             quick_colors: QuickColorPalette::from_config(&drawing.quick_colors),
             recent_colors: Vec::new(),
             current_thickness,
@@ -116,7 +118,11 @@ impl From<(&DrawingConfig, &ArrowConfig, &SpotlightConfig)> for DrawingStyle {
 
 impl DrawingStyle {
     pub(crate) fn color_for_tool(&self, tool: Tool) -> Color {
-        self.tool_settings.get(tool).color
+        if self.share_tool_color {
+            self.current_color
+        } else {
+            self.tool_settings.get(tool).color
+        }
     }
 
     pub(crate) fn thickness_for_tool(&self, tool: Tool) -> f64 {
@@ -137,13 +143,25 @@ impl DrawingStyle {
     }
 
     pub(crate) fn sync_current_settings(&mut self, tool: Tool) {
-        self.current_color = self.color_for_tool(tool);
+        if !self.share_tool_color {
+            self.current_color = self.color_for_tool(tool);
+        }
         if tool.uses_drawing_thickness() {
             self.current_thickness = self.thickness_for_tool(tool);
         }
     }
 
+    fn set_shared_color(&mut self, color: Color) {
+        self.tool_settings.set_all_colors(color);
+        self.current_color = color;
+    }
+
     pub(crate) fn set_pen_color(&mut self, color: Color, active_tool: Tool) {
+        if self.share_tool_color {
+            self.set_shared_color(color);
+            return;
+        }
+
         self.tool_settings.pen.color = color;
         if PerToolDrawingSettings::settings_tool(active_tool) == Tool::Pen {
             self.current_color = color;
@@ -154,6 +172,12 @@ impl DrawingStyle {
         if self.color_for_tool(tool) == color {
             return false;
         }
+
+        if self.share_tool_color {
+            self.set_shared_color(color);
+            return true;
+        }
+
         self.tool_settings.get_mut(tool).color = color;
         if active_tool.settings_slot() == tool.settings_slot() {
             self.current_color = color;
@@ -237,8 +261,13 @@ impl DrawingStyle {
         if self.color_for_tool(tool) == color {
             return false;
         }
-        self.tool_settings.get_mut(tool).color = color;
-        self.current_color = color;
+
+        if self.share_tool_color {
+            self.set_shared_color(color);
+        } else {
+            self.tool_settings.get_mut(tool).color = color;
+            self.current_color = color;
+        }
         true
     }
 
@@ -352,9 +381,20 @@ impl DrawingStyle {
     pub(crate) fn apply_full_preset_tool_settings(
         &mut self,
         settings: &PresetToolStatesConfig,
+        selected_tool: Tool,
     ) -> bool {
-        let tool_settings = settings.to_runtime();
-        let changed = self.tool_settings != tool_settings
+        let mut tool_settings = settings.to_runtime();
+        let mut color_changed = false;
+
+        if self.share_tool_color {
+            let active_color = tool_settings.get(selected_tool).color;
+            tool_settings.set_all_colors(active_color);
+            color_changed = self.current_color != active_color;
+            self.current_color = active_color;
+        }
+
+        let changed = color_changed
+            || self.tool_settings != tool_settings
             || (self.eraser_size - settings.eraser_size).abs() > f64::EPSILON;
         self.tool_settings = tool_settings;
         self.eraser_size = settings.eraser_size;
@@ -412,13 +452,17 @@ impl DrawingStyle {
         let current_thickness = snapshot
             .current_thickness
             .clamp(MIN_STROKE_THICKNESS, MAX_STROKE_THICKNESS);
-        let tool_settings = snapshot.tool_settings.clone().unwrap_or_else(|| {
+        let mut tool_settings = snapshot.tool_settings.clone().unwrap_or_else(|| {
             let mut settings =
                 PerToolDrawingSettings::new(snapshot.current_color, current_thickness);
             settings.step_marker.thickness =
                 super::utility::default_step_marker_size(snapshot.current_font_size);
             settings
         });
+        if self.share_tool_color {
+            tool_settings.set_all_colors(snapshot.current_color);
+            self.current_color = snapshot.current_color;
+        }
         self.replace_tool_settings(
             tool_settings.clamp_thicknesses(MIN_STROKE_THICKNESS, MAX_STROKE_THICKNESS),
             active_tool,
@@ -567,8 +611,50 @@ mod tests {
     }
 
     #[test]
+    fn drawing_style_shares_color_across_tools_while_keeping_thickness_independent() {
+        let drawing = DrawingConfig {
+            share_tool_color: true,
+            ..Default::default()
+        };
+        let mut style = DrawingStyle::from((
+            &drawing,
+            &ArrowConfig::default(),
+            &SpotlightConfig::default(),
+        ));
+        let blue = Color::new(0.0, 0.2, 1.0, 1.0);
+        let green = Color::new(0.0, 0.8, 0.2, 1.0);
+
+        assert!(style.set_thickness(Tool::Pen, 4.0));
+        assert!(style.set_thickness(Tool::Marker, 18.0));
+        assert!(style.set_color(Tool::Pen, blue));
+
+        assert_eq!(style.current_color, blue);
+        assert_eq!(style.color_for_tool(Tool::Arrow), blue);
+        assert_eq!(style.color_for_tool(Tool::Marker), blue);
+
+        style.sync_current_settings(Tool::Marker);
+        assert_eq!(style.current_color, blue);
+        assert_eq!(style.current_thickness, 18.0);
+
+        assert!(style.preview_color(Tool::Arrow, Tool::Marker, green));
+        assert_eq!(style.current_color, green);
+        assert_eq!(style.color_for_tool(Tool::Pen), green);
+
+        assert!(style.preview_color(Tool::Arrow, Tool::Marker, blue));
+        assert_eq!(style.current_color, blue);
+        assert_eq!(style.color_for_tool(Tool::Pen), blue);
+
+        style.set_pen_color(green, Tool::Arrow);
+        assert_eq!(style.current_color, green);
+        assert_eq!(style.color_for_tool(Tool::Arrow), green);
+        assert_eq!(style.thickness_for_tool(Tool::Pen), 4.0);
+        assert_eq!(style.thickness_for_tool(Tool::Marker), 18.0);
+    }
+
+    #[test]
     fn drawing_style_maps_each_config_owner() {
         let drawing = DrawingConfig {
+            share_tool_color: true,
             default_thickness: 13.0,
             default_eraser_size: 29.0,
             default_eraser_mode: EraserMode::Stroke,
@@ -600,6 +686,7 @@ mod tests {
 
         let style = DrawingStyle::from((&drawing, &arrow, &spotlight));
 
+        assert!(style.share_tool_color);
         assert_eq!(
             (
                 style.current_thickness,

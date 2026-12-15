@@ -98,6 +98,15 @@ fn light_mode_toasts_exist_in_json_schema() {
 }
 
 #[test]
+fn share_tool_color_exists_in_json_schema() {
+    let schema = Config::json_schema();
+    assert!(
+        schema_contains_path(&schema, "drawing.share_tool_color"),
+        "schema missing shared tool color preference"
+    );
+}
+
+#[test]
 fn interactive_region_capture_keybinding_exists_in_json_schema() {
     let schema = Config::json_schema();
     assert!(
