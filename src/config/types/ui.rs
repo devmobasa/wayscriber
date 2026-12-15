@@ -137,7 +137,8 @@ pub struct UiConfig {
 
     /// Send the plain mouse wheel and touchpad scroll to the window under a
     /// transparent overlay instead of changing the stroke width; Alt+wheel
-    /// still changes it. Needs `zwlr_virtual_pointer_manager_v1`.
+    /// still changes it. Needs `zwlr_virtual_pointer_manager_v1` or KWin's
+    /// `org_kde_kwin_fake_input`.
     #[serde(default)]
     pub scroll_passthrough: bool,
 

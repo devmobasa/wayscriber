@@ -508,7 +508,8 @@ show_shape_size_readout = true
 
 # Over a transparent board, the plain mouse wheel and touchpad scroll the window
 # under the overlay instead of changing the stroke width; Alt+wheel still
-# changes it. Needs a compositor with zwlr_virtual_pointer_manager_v1.
+# changes it. Needs zwlr_virtual_pointer_manager_v1 (wlroots, Hyprland, niri)
+# or KWin's org_kde_kwin_fake_input; GNOME and COSMIC have neither.
 scroll_passthrough = false
 
 # Command palette action toast duration (ms)

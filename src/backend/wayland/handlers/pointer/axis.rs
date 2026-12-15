@@ -334,7 +334,8 @@ impl WaylandState {
         let route = canvas_wheel_route(
             self.input_state.modifiers,
             self.config.ui.scroll_passthrough && self.wheel_replay.available(),
-            matches!(self.input_state.state, DrawingState::Idle),
+            matches!(self.input_state.state, DrawingState::Idle)
+                && self.wheel_replay.no_button_held(),
             self.input_state.board_is_transparent()
                 && !self.input_state.frozen_active()
                 && !self.input_state.zoom_active(),

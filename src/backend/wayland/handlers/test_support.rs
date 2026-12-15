@@ -193,7 +193,7 @@ impl HandlerFixture {
             ext_image_copy_managers,
             portal_freeze_supported: backend == CaptureFixtureBackend::Portal,
             text_input_manager: None,
-            virtual_pointer_manager: None,
+            pointer_injector: None,
             #[cfg(feature = "tablet-input")]
             tablet_manager: None,
         });

@@ -69,6 +69,7 @@ impl PointerHandler for WaylandState {
                     self.handle_pointer_enter(conn, event, routed);
                 }
                 PointerEventKind::Leave { .. } => {
+                    self.wheel_replay.pointer_left();
                     self.handle_pointer_leave(event, routed);
                 }
                 PointerEventKind::Motion { .. } => {
@@ -76,11 +77,13 @@ impl PointerHandler for WaylandState {
                 }
                 PointerEventKind::Press { button, serial, .. } => {
                     self.focus.note_activation_serial(serial);
+                    self.wheel_replay.button(button, true);
                     let modal_before = self.input_state.screen_modal_is_active();
                     self.handle_pointer_press(conn, qh, event, routed, button);
                     self.refresh_screen_modal_cursor(modal_before, routed, conn);
                 }
                 PointerEventKind::Release { button, .. } => {
+                    self.wheel_replay.button(button, false);
                     let modal_before = self.input_state.screen_modal_is_active();
                     self.handle_pointer_release(conn, event, routed, button);
                     self.refresh_screen_modal_cursor(modal_before, routed, conn);

@@ -47,12 +47,12 @@ impl WaylandState {
             ext_image_copy_managers,
             portal_freeze_supported,
             text_input_manager,
-            virtual_pointer_manager,
+            pointer_injector,
             #[cfg(feature = "tablet-input")]
             tablet_manager,
         } = init;
         let wheel_replay = super::super::wheel_replay::WheelReplay::new(
-            virtual_pointer_manager,
+            pointer_injector,
             config.ui.scroll_passthrough,
         );
         #[cfg(feature = "tablet-input")]
