@@ -12,7 +12,7 @@ use crate::ui_text::UiTextEngine;
 
 use super::super::WaylandState;
 use super::runtime::{UiEffect, UiEffectFlags};
-use super::tool_preview::mouse_tool_preview_damage_rect;
+use super::tool_preview::{eraser_brush_outline_damage_rect, mouse_tool_preview_damage_rect};
 use crate::input::{DrawingState, InputState};
 use crate::util::Rect;
 use std::time::Instant;
@@ -297,10 +297,7 @@ impl WaylandState {
         history.roll(UiEffect::ContextMenu, menu_rect, &mut regions);
         history.roll(UiEffect::ContextSubmenu, submenu_rect, &mut regions);
 
-        let preview_position = self.stylus_hover_cursor_position().unwrap_or_else(|| {
-            let (x, y) = self.pointer.position();
-            (f64::from(x), f64::from(y))
-        });
+        let preview_position = self.cursor_chrome_position();
         let preview_rect = flags
             .active(UiEffect::ToolPreview)
             .then(|| {
@@ -315,6 +312,24 @@ impl WaylandState {
         self.render
             .ui_damage_mut()
             .roll(UiEffect::ToolPreview, preview_rect, &mut regions);
+
+        let eraser_outline_rect = flags
+            .active(UiEffect::EraserBrushOutline)
+            .then(|| {
+                eraser_brush_outline_damage_rect(
+                    self.input_state.style.eraser_size,
+                    self.cursor_zoom_scale(),
+                    preview_position,
+                    width,
+                    height,
+                )
+            })
+            .flatten();
+        self.render.ui_damage_mut().roll(
+            UiEffect::EraserBrushOutline,
+            eraser_outline_rect,
+            &mut regions,
+        );
 
         let measure_badge_rect = flags
             .active(UiEffect::ShapeMeasureBadge)
@@ -697,5 +712,32 @@ mod tests {
         assert!(damage.width > 304);
         assert!(damage.width < 1920);
         assert!(damage.height < 1080);
+    }
+
+    #[test]
+    fn eraser_brush_outline_damage_lifecycle_covers_appear_resize_move_and_vanish() {
+        let mut history = super::super::runtime::UiDamageHistory::default();
+        let initial = eraser_brush_outline_damage_rect(12.0, 1.0, (200.0, 200.0), 1920, 1080)
+            .expect("initial outline");
+        let resized = eraser_brush_outline_damage_rect(36.0, 1.0, (200.0, 200.0), 1920, 1080)
+            .expect("resized outline");
+        let moved = eraser_brush_outline_damage_rect(36.0, 1.0, (320.0, 260.0), 1920, 1080)
+            .expect("moved outline");
+
+        let mut appear = Vec::new();
+        history.roll(UiEffect::EraserBrushOutline, Some(initial), &mut appear);
+        assert_eq!(appear, vec![initial]);
+
+        let mut resize = Vec::new();
+        history.roll(UiEffect::EraserBrushOutline, Some(resized), &mut resize);
+        assert_eq!(resize, vec![initial, resized]);
+
+        let mut motion = Vec::new();
+        history.roll(UiEffect::EraserBrushOutline, Some(moved), &mut motion);
+        assert_eq!(motion, vec![resized, moved]);
+
+        let mut vanish = Vec::new();
+        history.roll(UiEffect::EraserBrushOutline, None, &mut vanish);
+        assert_eq!(vanish, vec![moved]);
     }
 }
