@@ -1,6 +1,8 @@
 use std::f64::consts;
 
 use crate::draw::{PolygonKind, TextMeasurer, shape};
+#[cfg(feature = "tablet-input")]
+use crate::input::BOARD_ID_BLACKBOARD;
 use crate::input::DragTool;
 use crate::ui_text::UiTextEngine;
 use crate::util::Rect;
@@ -1281,7 +1283,7 @@ fn test_rects_intersect(a: Rect, b: Rect) -> bool {
 fn panned_pressure_stroke_release_has_bounded_screen_damage() {
     let mut state = create_test_input_state();
     state.update_screen_dimensions(800, 600);
-    state.switch_board(crate::input::BOARD_ID_BLACKBOARD);
+    state.switch_board(BOARD_ID_BLACKBOARD);
     state.boards.active_frame_mut().set_view_offset(-62, 905);
     state.set_tool_override(Some(Tool::Pen));
     state.pending_onboarding_usage.first_stroke_done = true;

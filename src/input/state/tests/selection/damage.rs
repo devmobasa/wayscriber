@@ -1,4 +1,5 @@
 use crate::draw::ShapeId;
+use crate::input::BOARD_ID_BLACKBOARD;
 use crate::ui_text::UiTextEngine;
 
 use super::*;
@@ -225,7 +226,7 @@ fn a_selection_without_chrome_bounds_still_repaints_its_visible_members() {
 #[test]
 fn dragging_selection_on_panned_board_damages_old_and_new_screen_positions() {
     let mut state = damage_state();
-    state.switch_board(crate::input::BOARD_ID_BLACKBOARD);
+    state.switch_board(BOARD_ID_BLACKBOARD);
     state.boards.active_frame_mut().set_view_offset(-62, 905);
     let id = add_filled_rect(&mut state, 70, 1100);
     state.on_key_press(Key::Alt);

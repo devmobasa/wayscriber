@@ -121,6 +121,7 @@ impl InputState {
 
 #[cfg(test)]
 mod tests {
+    use crate::input::BOARD_ID_BLACKBOARD;
     use crate::input::state::test_support;
 
     use super::*;
@@ -155,7 +156,7 @@ mod tests {
     #[test]
     fn undo_and_redo_on_a_panned_board_track_screen_damage() {
         let mut state = make_state();
-        state.switch_board(crate::input::BOARD_ID_BLACKBOARD);
+        state.switch_board(BOARD_ID_BLACKBOARD);
         state.boards.active_frame_mut().set_view_offset(-62, 905);
         let frame = state.boards.active_frame_mut();
         let id = frame.add_shape(rect(40, 930));
