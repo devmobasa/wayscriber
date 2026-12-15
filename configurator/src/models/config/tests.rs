@@ -69,6 +69,34 @@ fn shape_pen_sensitivity_round_trips_and_rejects_invalid_drafts() {
 }
 
 #[test]
+fn share_tool_color_round_trips() {
+    let mut config = Config::default();
+    assert!(!config.drawing.share_tool_color);
+    config.drawing.share_tool_color = true;
+
+    let mut draft = ConfigDraft::from_config(&config);
+    assert!(draft.drawing_share_tool_color);
+
+    draft.set_toggle(ToggleField::DrawingShareToolColor, false);
+    assert!(
+        !draft
+            .to_config(&config)
+            .expect("valid draft")
+            .drawing
+            .share_tool_color
+    );
+
+    draft.set_toggle(ToggleField::DrawingShareToolColor, true);
+    assert!(
+        draft
+            .to_config(&config)
+            .expect("valid draft")
+            .drawing
+            .share_tool_color
+    );
+}
+
+#[test]
 fn shape_pen_grid_snap_round_trips() {
     let mut config = Config::default();
     assert!(config.drawing.shape_recognition_grid_snap);

@@ -18,6 +18,7 @@ impl ConfigDraft {
             Ok(color) => config.drawing.default_color = color,
             Err(err) => errors.push(err),
         }
+        config.drawing.share_tool_color = self.drawing_share_tool_color;
         self.drawing_quick_colors
             .apply_to_config(&mut config.drawing.quick_colors, errors);
         parse_field_in_range(

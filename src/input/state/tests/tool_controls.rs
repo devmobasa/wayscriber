@@ -12,7 +12,10 @@ use crate::ui_text::UiTextEngine;
 use super::*;
 use crate::config::{PresenterToolBehavior, PresetToolStatesConfig, ToolPresetConfig};
 use crate::draw::{ArrowStyle, BlurStyle};
-use crate::input::{DragBinding, DragToolBindings, PerToolDrawingSettings};
+use crate::input::{
+    BOARD_ID_TRANSPARENT, BOARD_ID_WHITEBOARD, DragBinding, DragToolBindings,
+    PerToolDrawingSettings,
+};
 use crate::ui::toolbar::model::{StylePillControl, StylePillSpec, TopStripPlan};
 use crate::ui::toolbar::{ToolContext, ToolOptionsKind, ToolbarEvent, ToolbarSnapshot};
 
@@ -568,6 +571,118 @@ fn tool_color_and_thickness_are_independent_between_pen_and_marker() {
     assert!(state.set_tool_override(Some(Tool::Marker)));
     assert_eq!(state.style.current_color, marker_color);
     assert_eq!(state.style.current_thickness, 24.0);
+}
+
+#[test]
+fn shared_tool_color_carries_across_tools_while_thickness_stays_per_tool() {
+    let mut state = create_test_input_state();
+    state.style.share_tool_color = true;
+    let blue = Color::new(0.0, 0.0, 1.0, 1.0);
+
+    let _ = state.set_tool_override(Some(Tool::Pen));
+    let _ = state.set_thickness(3.0);
+    let _ = state.set_tool_override(Some(Tool::Marker));
+    let _ = state.set_thickness(22.0);
+    let _ = state.set_tool_override(Some(Tool::Pen));
+    assert!(state.set_color(blue));
+
+    assert!(state.set_tool_override(Some(Tool::Arrow)));
+    assert_eq!(state.color_for_active_tool(), blue);
+    assert_eq!(state.style.current_color, blue);
+
+    let _ = state.set_tool_override(Some(Tool::Eraser));
+    let _ = state.set_tool_override(Some(Tool::Select));
+    assert!(state.set_tool_override(Some(Tool::Marker)));
+    assert_eq!(state.color_for_active_tool(), blue);
+    assert_eq!(state.thickness_for_active_tool(), 22.0);
+    assert_eq!(state.style.current_thickness, 22.0);
+}
+
+#[test]
+fn shared_tool_color_carries_across_drag_modifiers_while_thickness_stays_per_tool() {
+    let mut state = create_test_input_state();
+    state.style.share_tool_color = true;
+    let blue = Color::new(0.0, 0.0, 1.0, 1.0);
+
+    let _ = state.set_tool_override(Some(Tool::Pen));
+    let _ = state.set_thickness(3.0);
+    let _ = state.set_tool_override(Some(Tool::Line));
+    let _ = state.set_thickness(9.0);
+    let _ = state.set_tool_override(Some(Tool::Pen));
+    assert!(state.set_color(blue));
+
+    state.on_key_press(Key::Shift);
+    assert_eq!(state.active_tool(), Tool::Line);
+    assert_eq!(state.color_for_active_tool(), blue);
+    assert_eq!(state.style.current_thickness, 9.0);
+
+    state.on_key_release(Key::Shift);
+    assert_eq!(state.active_tool(), Tool::Pen);
+    assert_eq!(state.style.current_color, blue);
+    assert_eq!(state.style.current_thickness, 3.0);
+}
+
+#[test]
+fn shared_tool_color_follows_board_auto_adjust_and_restores_on_return() {
+    let mut state = create_test_input_state();
+    state.style.share_tool_color = true;
+    let blue = Color::new(0.0, 0.0, 1.0, 1.0);
+
+    assert!(state.set_tool_override(Some(Tool::Arrow)));
+    assert!(state.set_color(blue));
+
+    state.switch_board(BOARD_ID_WHITEBOARD);
+    let whiteboard_color = state.color_for_active_tool();
+    assert_ne!(whiteboard_color, blue);
+    assert_eq!(state.color_for_tool(Tool::Pen), whiteboard_color);
+
+    state.switch_board(BOARD_ID_TRANSPARENT);
+    assert_eq!(state.color_for_active_tool(), blue);
+    assert_eq!(state.color_for_tool(Tool::Pen), blue);
+}
+
+#[test]
+fn shared_tool_color_preset_uses_active_tool_color_and_restores_per_tool_thicknesses() {
+    let mut state = create_test_input_state();
+    state.style.share_tool_color = true;
+    let blue = Color::new(0.0, 0.0, 1.0, 1.0);
+    let green = Color::new(0.0, 1.0, 0.0, 1.0);
+
+    let mut preset_settings = PerToolDrawingSettings::new(green, 5.0);
+    preset_settings.marker.color = blue;
+    preset_settings.marker.thickness = 17.0;
+    preset_settings.arrow.color = green;
+    preset_settings.arrow.thickness = 6.0;
+
+    let preset = ToolPresetConfig {
+        name: Some("Shared preset".to_string()),
+        tool: Tool::Arrow,
+        color: green.into(),
+        size: 6.0,
+        tool_settings: Some(PresetToolStatesConfig::from_runtime(&preset_settings, 12.0)),
+        eraser_kind: None,
+        eraser_mode: None,
+        marker_opacity: None,
+        fill_enabled: None,
+        fill_color: None,
+        font_size: None,
+        text_background_enabled: None,
+        arrow_length: None,
+        arrow_angle: None,
+        arrow_head_at_end: None,
+        polygon_sides: None,
+        show_status_bar: None,
+        drag_tools: None,
+    };
+
+    assert!(state.store_preset(1, preset));
+    assert!(state.apply_preset(1));
+    assert_eq!(state.color_for_active_tool(), green);
+    assert_eq!(state.thickness_for_tool(Tool::Arrow), 6.0);
+
+    assert!(state.set_tool_override(Some(Tool::Marker)));
+    assert_eq!(state.color_for_active_tool(), green);
+    assert_eq!(state.thickness_for_active_tool(), 17.0);
 }
 
 #[test]

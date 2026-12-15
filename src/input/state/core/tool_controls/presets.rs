@@ -36,7 +36,7 @@ impl InputState {
             preset.tool_settings.is_none() && preset.tool == Tool::StepMarker;
 
         if let Some(tool_settings) = preset.tool_settings.as_ref() {
-            self.apply_full_preset_tool_settings(tool_settings);
+            self.apply_full_preset_tool_settings(tool_settings, preset.tool);
             self.activate_preset_tool_with(measurer, preset.tool);
             self.sync_current_settings_from_active_tool();
         } else {
@@ -175,8 +175,15 @@ impl InputState {
         }
     }
 
-    fn apply_full_preset_tool_settings(&mut self, settings: &PresetToolStatesConfig) {
-        if self.style.apply_full_preset_tool_settings(settings) {
+    fn apply_full_preset_tool_settings(
+        &mut self,
+        settings: &PresetToolStatesConfig,
+        selected_tool: Tool,
+    ) {
+        if self
+            .style
+            .apply_full_preset_tool_settings(settings, selected_tool)
+        {
             self.preset_slots.clear_active();
             self.dirty_tracker.mark_full();
             self.needs_redraw = true;

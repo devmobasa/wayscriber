@@ -34,6 +34,7 @@ pub struct ConfigDraft {
     pub config_revision: Option<u32>,
 
     pub drawing_color: ColorInput,
+    pub drawing_share_tool_color: bool,
     pub drawing_quick_colors: QuickColorsDraft,
     pub drawing_default_thickness: String,
     pub drawing_default_eraser_size: String,

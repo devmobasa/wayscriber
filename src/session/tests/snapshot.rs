@@ -420,6 +420,49 @@ fn apply_snapshot_restores_tool_state() {
 }
 
 #[test]
+fn apply_snapshot_with_shared_tool_color_keeps_active_color_and_per_tool_thicknesses() {
+    let mut options = SessionOptions::new(PathBuf::from("/tmp"), "display-shared-color");
+    options.restore_tool_state = true;
+
+    let mut input = dummy_input_state();
+    let pen_color = Color {
+        r: 1.0,
+        g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    };
+    let rect_color = Color {
+        r: 0.0,
+        g: 0.2,
+        b: 1.0,
+        a: 1.0,
+    };
+
+    let _ = input.set_tool_override(Some(Tool::Pen));
+    let _ = input.set_color(pen_color);
+    let _ = input.set_thickness(4.0);
+    let _ = input.set_tool_override(Some(Tool::Marker));
+    let _ = input.set_thickness(16.0);
+    let _ = input.set_tool_override(Some(Tool::Rect));
+    let _ = input.set_color(rect_color);
+    let _ = input.set_thickness(9.0);
+
+    let snapshot = snapshot_from_input(&input, &options).expect("snapshot present");
+
+    let mut restored = dummy_input_state();
+    restored.style.share_tool_color = true;
+    apply_snapshot(&mut restored, snapshot, &options);
+
+    assert_eq!(restored.tool_override(), Some(Tool::Rect));
+    assert_eq!(restored.color_for_active_tool(), rect_color);
+    assert_eq!(restored.color_for_tool(Tool::Pen), rect_color);
+    assert_eq!(restored.color_for_tool(Tool::Marker), rect_color);
+    assert_eq!(restored.thickness_for_tool(Tool::Pen), 4.0);
+    assert_eq!(restored.thickness_for_tool(Tool::Marker), 16.0);
+    assert_eq!(restored.thickness_for_tool(Tool::Rect), 9.0);
+}
+
+#[test]
 fn apply_snapshot_clamps_restored_polygon_sides() {
     let mut options = SessionOptions::new(PathBuf::from("/tmp"), "display-polygon-sides");
     options.restore_tool_state = true;

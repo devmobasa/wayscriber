@@ -198,6 +198,27 @@ fn light_mode_toasts_default_on_and_can_be_disabled_after_reload() {
 }
 
 #[test]
+fn share_tool_color_defaults_off_and_round_trips_when_enabled() {
+    let default_config: Config = toml::from_str("").expect("empty config should use defaults");
+    assert!(!default_config.drawing.share_tool_color);
+
+    let existing_drawing: Config = toml::from_str("[drawing]\ndefault_thickness = 4.0\n")
+        .expect("a drawing table without the key should parse");
+    assert!(
+        !existing_drawing.drawing.share_tool_color,
+        "an existing [drawing] table without the key keeps per-tool colors"
+    );
+
+    let enabled: Config = toml::from_str("[drawing]\nshare_tool_color = true\n")
+        .expect("share_tool_color preference should parse");
+    assert!(enabled.drawing.share_tool_color);
+
+    let serialized = toml::to_string(&enabled).expect("config should serialize");
+    let reloaded: Config = toml::from_str(&serialized).expect("round trip should parse");
+    assert!(reloaded.drawing.share_tool_color);
+}
+
+#[test]
 fn presenter_toolbar_mode_defaults_to_hidden_and_round_trips() {
     let default_config: Config = toml::from_str("").expect("empty config should use defaults");
     assert_eq!(

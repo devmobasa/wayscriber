@@ -30,6 +30,13 @@ pub struct DrawingConfig {
     #[serde(default = "default_color")]
     pub default_color: ColorSpec,
 
+    /// Share the active drawing color across tools instead of remembering a separate color per tool.
+    ///
+    /// When enabled, switching tools or holding a drag-tool modifier keeps the current color while
+    /// each tool continues to remember its own thickness.
+    #[serde(default)]
+    pub share_tool_color: bool,
+
     /// Configurable colors selected by the quick color actions.
     #[serde(
         default,
@@ -165,6 +172,7 @@ impl Default for DrawingConfig {
     fn default() -> Self {
         Self {
             default_color: default_color(),
+            share_tool_color: false,
             quick_colors: QuickColorsConfig::default(),
             default_thickness: default_thickness(),
             default_eraser_size: default_eraser_size(),

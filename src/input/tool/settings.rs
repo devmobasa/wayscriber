@@ -94,4 +94,10 @@ impl PerToolDrawingSettings {
         }
         self
     }
+
+    pub(crate) fn set_all_colors(&mut self, color: Color) {
+        for slot in ToolSettingsSlot::ALL {
+            self.slot_mut(slot).color = color;
+        }
+    }
 }

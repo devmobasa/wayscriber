@@ -150,6 +150,9 @@ impl ConfigDraft {
 
     pub fn set_toggle(&mut self, field: ToggleField, value: bool) {
         match field {
+            ToggleField::DrawingShareToolColor => {
+                self.drawing_share_tool_color = value;
+            }
             ToggleField::DrawingTextBackground => {
                 self.drawing_text_background_enabled = value;
             }
