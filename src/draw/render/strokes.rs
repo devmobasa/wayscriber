@@ -41,9 +41,9 @@ pub(crate) fn render_eraser_stroke(
     brush: &EraserBrush,
     eraser_ctx: &EraserReplayContext<'_>,
 ) {
-    if points.is_empty() {
+    let Some((&start, rest)) = points.split_first() else {
         return;
-    }
+    };
 
     let stroke_width = brush.size.max(1.0);
     let (cap, join) = match brush.kind {
@@ -51,21 +51,26 @@ pub(crate) fn render_eraser_stroke(
         EraserKind::Rect => (cairo::LineCap::Square, cairo::LineJoin::Miter),
     };
 
-    let build_path = |ctx: &cairo::Context| {
-        if points.len() == 1 {
-            let (x, y) = (f64::from(points[0].0), f64::from(points[0].1));
+    // Repeated samples can round to the same canvas pixel. A stationary
+    // brush already defines its full footprint, so stroking its boundary
+    // would erase another half-width on every side.
+    let stationary = rest.iter().all(|&point| point == start);
+    let (x, y) = (f64::from(start.0), f64::from(start.1));
+    let draw_pass = || {
+        ctx.new_path();
+        if stationary {
             let half = stroke_width / 2.0;
             match brush.kind {
                 EraserKind::Circle => ctx.arc(x, y, half, 0.0, consts::PI * 2.0),
                 EraserKind::Rect => ctx.rectangle(x - half, y - half, stroke_width, stroke_width),
             }
-            return;
-        }
-
-        let (x0, y0) = points[0];
-        ctx.move_to(f64::from(x0), f64::from(y0));
-        for &(x, y) in &points[1..] {
-            ctx.line_to(f64::from(x), f64::from(y));
+            let _ = ctx.fill();
+        } else {
+            ctx.move_to(x, y);
+            for &(px, py) in rest {
+                ctx.line_to(f64::from(px), f64::from(py));
+            }
+            let _ = ctx.stroke();
         }
     };
 
@@ -75,21 +80,18 @@ pub(crate) fn render_eraser_stroke(
     ctx.set_line_join(join);
 
     // Clear pass
-    build_path(ctx);
     ctx.set_operator(cairo::Operator::Clear);
-    let _ = ctx.stroke();
+    draw_pass();
 
     // Paint background back into the cleared region, if available
     if let Some(pattern) = eraser_ctx.pattern {
-        build_path(ctx);
         ctx.set_operator(cairo::Operator::Over);
         let _ = ctx.set_source(pattern);
-        let _ = ctx.stroke();
+        draw_pass();
     } else if let Some(color) = eraser_ctx.bg_color {
-        build_path(ctx);
         ctx.set_operator(cairo::Operator::Over);
         ctx.set_source_rgba(color.r, color.g, color.b, color.a);
-        let _ = ctx.stroke();
+        draw_pass();
     }
 
     let _ = ctx.restore();
@@ -130,4 +132,73 @@ pub fn render_marker_stroke_borrowed<T: Copy + Into<f64>>(
     // Core pass for body of the marker
     draw_pass(ctx, thick, base_alpha);
     ctx.restore().ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::draw::BLUE;
+    use cairo::{Context, Format, ImageSurface, SolidPattern};
+
+    #[test]
+    fn eraser_taps_stay_inside_the_brush_outline() {
+        let green = SolidPattern::from_rgb(0.0, 1.0, 0.0);
+        for (pattern, bg_color, erased) in [
+            (None, None, 0),
+            (None, Some(BLUE), 0xff00_00ff),
+            (Some(green.as_ref()), Some(BLUE), 0xff00_ff00),
+        ] {
+            let replay = EraserReplayContext {
+                pattern,
+                surface: None,
+                backdrop_cache_key: None,
+                bg_color,
+                logical_to_image_scale_x: 1.0,
+                logical_to_image_scale_y: 1.0,
+                logical_image_origin_x: 0.0,
+                logical_image_origin_y: 0.0,
+            };
+
+            for kind in [EraserKind::Circle, EraserKind::Rect] {
+                check_eraser_tap(kind, &[(32, 32)], &replay, erased);
+                check_eraser_tap(kind, &[(32, 32), (32, 32)], &replay, erased);
+            }
+        }
+    }
+
+    fn check_eraser_tap(
+        kind: EraserKind,
+        points: &[(i32, i32)],
+        replay: &EraserReplayContext<'_>,
+        erased: u32,
+    ) {
+        let brush = EraserBrush { kind, size: 24.0 };
+        let mut surface = ImageSurface::create(Format::ARgb32, 64, 64).unwrap();
+        let ctx = Context::new(&surface).unwrap();
+        ctx.set_source_rgb(1.0, 0.0, 0.0);
+        ctx.paint().unwrap();
+        ctx.rectangle(1.0, 1.0, 4.0, 4.0);
+
+        render_eraser_stroke(&ctx, points, &brush, replay);
+        drop(ctx);
+
+        let stride = surface.stride() as usize;
+        let data = surface.data().unwrap();
+        let pixel = |x: usize, y: usize| {
+            let offset = y * stride + x * 4;
+            u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap())
+        };
+        let ink = 0xffff_0000;
+        let corner = if kind == EraserKind::Rect {
+            erased
+        } else {
+            ink
+        };
+
+        assert_eq!(pixel(32, 32), erased, "{kind:?} must clear the center");
+        assert_eq!(pixel(42, 32), erased, "{kind:?} must reach the edge");
+        assert_eq!(pixel(44, 32), ink, "{kind:?} exceeded its 12 px radius");
+        assert_eq!(pixel(42, 42), corner, "{kind:?} must match its outline");
+        assert_eq!(pixel(3, 3), ink, "{kind:?} must ignore a prior Cairo path");
+    }
 }
