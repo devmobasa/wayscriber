@@ -234,6 +234,10 @@ pub(super) const UI_GENERAL_TERMS: &[&str] = &[
     "shape dimensions",
     "rectangle ellipse preview",
     "logical board pixels",
+    "scroll the window below",
+    "scroll_passthrough",
+    "scroll passthrough",
+    "mouse wheel",
     "command palette toast",
 ];
 pub(super) const UI_TOOLBAR_TERMS: &[&str] = &[

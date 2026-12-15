@@ -163,6 +163,20 @@ fn automatic_onboarding_hints_default_on_and_can_be_disabled() {
 }
 
 #[test]
+fn scroll_passthrough_defaults_off_and_round_trips() {
+    let default_config: Config = toml::from_str("").expect("empty config should use defaults");
+    assert!(!default_config.ui.scroll_passthrough);
+
+    let enabled: Config = toml::from_str("[ui]\nscroll_passthrough = true\n")
+        .expect("scroll passthrough should parse");
+    assert!(enabled.ui.scroll_passthrough);
+
+    let serialized = toml::to_string(&enabled).expect("config should serialize");
+    let reloaded: Config = toml::from_str(&serialized).expect("round trip should parse");
+    assert!(reloaded.ui.scroll_passthrough);
+}
+
+#[test]
 fn shape_size_readout_defaults_on_and_can_be_disabled_after_reload() {
     let default_config: Config = toml::from_str("").expect("empty config should use defaults");
     assert!(default_config.ui.show_shape_size_readout);

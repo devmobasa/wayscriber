@@ -24,7 +24,7 @@ impl PointerHandler for WaylandState {
         &mut self,
         conn: &Connection,
         qh: &QueueHandle<Self>,
-        _pointer: &wl_pointer::WlPointer,
+        pointer: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
         for event in events {
@@ -85,10 +85,8 @@ impl PointerHandler for WaylandState {
                     self.handle_pointer_release(conn, event, routed, button);
                     self.refresh_screen_modal_cursor(modal_before, routed, conn);
                 }
-                PointerEventKind::Axis {
-                    vertical, source, ..
-                } => {
-                    self.handle_pointer_axis(event, routed, vertical, source);
+                PointerEventKind::Axis { .. } => {
+                    self.handle_pointer_axis(conn, qh, pointer, event, routed);
                 }
             }
         }

@@ -47,9 +47,14 @@ impl WaylandState {
             ext_image_copy_managers,
             portal_freeze_supported,
             text_input_manager,
+            virtual_pointer_manager,
             #[cfg(feature = "tablet-input")]
             tablet_manager,
         } = init;
+        let wheel_replay = super::super::wheel_replay::WheelReplay::new(
+            virtual_pointer_manager,
+            config.ui.scroll_passthrough,
+        );
         #[cfg(feature = "tablet-input")]
         let tablet_settings = {
             TabletSettings {
@@ -169,6 +174,7 @@ impl WaylandState {
             perf: perf::PerfMetrics::from_env(),
             exit_after_capture_mode,
             pointer: super::super::pointer_runtime::PointerRuntime::new(),
+            wheel_replay,
             key_repeat: Default::default(),
             text_input: super::super::text_input::TextInputState::new(text_input_manager),
             #[cfg(feature = "tablet-input")]

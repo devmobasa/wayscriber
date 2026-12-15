@@ -22,6 +22,7 @@ pub enum ToggleField {
     UiShowCapabilitiesWarning,
     UiShowOnboardingHints,
     UiShowShapeSizeReadout,
+    UiScrollPassthrough,
     UiHelpOverlayContextFilter,
     UiKeepLightOverlaysOnAllOutputs,
     UiShowLightModeToasts,

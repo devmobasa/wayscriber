@@ -233,6 +233,7 @@ pub(super) fn init_state(backend: &WaylandBackend, setup: WaylandSetup) -> Resul
         ext_image_copy_managers: setup.ext_image_copy_managers,
         portal_freeze_supported,
         text_input_manager: setup.text_input_manager,
+        virtual_pointer_manager: setup.virtual_pointer_manager,
         #[cfg(feature = "tablet-input")]
         tablet_manager,
     });

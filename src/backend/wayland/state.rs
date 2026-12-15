@@ -97,6 +97,7 @@ mod text_clipboard;
 mod text_input;
 mod toolbar;
 mod ui_animation;
+mod wheel_replay;
 #[cfg(feature = "toolbar-gtk")]
 pub(crate) use toolbar::clamp_floating_axis_offset;
 pub(in crate::backend::wayland) use toolbar::{queue_preset_action, queue_quick_color_edit};
@@ -120,6 +121,7 @@ pub(super) use helpers::{
 };
 use tokio::runtime::Handle;
 use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
+use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1;
 
 pub(in crate::backend::wayland) struct WaylandStateInit {
     pub ui_text: UiTextEngine,
@@ -149,6 +151,7 @@ pub(in crate::backend::wayland) struct WaylandStateInit {
     pub ext_image_copy_managers: Option<ExtImageCopyManagers>,
     pub portal_freeze_supported: bool,
     pub text_input_manager: Option<ZwpTextInputManagerV3>,
+    pub virtual_pointer_manager: Option<ZwlrVirtualPointerManagerV1>,
     #[cfg(feature = "tablet-input")]
     pub tablet_manager: Option<ZwpTabletManagerV2>,
 }
@@ -218,6 +221,7 @@ pub(super) struct WaylandState {
 
     // Pointer, cursor, pointer-lock, and touch protocol runtime.
     pub(super) pointer: pointer_runtime::PointerRuntime,
+    pub(super) wheel_replay: wheel_replay::WheelReplay,
 
     // Manual key repeat. The keyboard is created without sctk's calloop-based
     // repeat (this loop is a manual poll), so `repeat_key` never fires.

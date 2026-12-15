@@ -6,6 +6,10 @@ use smithay_client_toolkit::{
     delegate_shm, delegate_touch, delegate_xdg_shell, delegate_xdg_window,
 };
 
+use wayland_client::delegate_noop;
+use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1;
+use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
+
 use super::state::WaylandState;
 
 delegate_compositor!(WaylandState);
@@ -21,6 +25,8 @@ delegate_relative_pointer!(WaylandState);
 delegate_registry!(WaylandState);
 delegate_xdg_shell!(WaylandState);
 delegate_xdg_window!(WaylandState);
+delegate_noop!(WaylandState: ZwlrVirtualPointerManagerV1);
+delegate_noop!(WaylandState: ZwlrVirtualPointerV1);
 
 mod activation;
 mod buffer;

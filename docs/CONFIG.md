@@ -1049,6 +1049,11 @@ show_onboarding_hints = true
 # This is separate from capture.region.show_size_readout.
 show_shape_size_readout = true
 
+# Over a transparent board, the plain mouse wheel and touchpad scroll the window
+# under the overlay instead of changing the stroke width; Alt+wheel still
+# changes it. Needs a compositor with zwlr_virtual_pointer_manager_v1.
+scroll_passthrough = false
+
 # Command palette action toast duration (ms)
 command_palette_toast_duration_ms = 1500
 
@@ -1584,6 +1589,7 @@ top_controls = [
 - **Preset toasts**: `show_preset_toasts` enables toast confirmations for preset apply/save/clear.
 - **Automatic guidance**: `show_onboarding_hints` controls first-run cards, discovery tips, and shortcut coaching. Discovery and coaching tips offer **Got it** (permanently acknowledge that tip) and **Tip settings…** (acknowledge it, then open the Configurator at this setting); the toolbar-hidden recovery tip keeps **Show** as its primary control and offers the same settings route. Using the board picker, bottom-right zoom controls, or Canvas popover also acknowledges the matching tip. Clicking the message body dismisses a tip only for the current run; an unattended tip stops after three appearances. Set this option to `false` to disable all automatic tutorials on later overlay launches; the running overlay does not live-reload this Configurator change. **Replay Tour** (command palette, or the help overlay's footer) still runs the first-run cards on request, and capability, safety, and configuration warnings are unaffected. Completed profiles migrated from onboarding versions before v6 are not enrolled in the later status-bar, Canvas, and zoom tip series. If onboarding progress cannot be saved, automatic guidance is disabled for that run and an actionable persistence warning is shown.
 - **Shape size readout**: `show_shape_size_readout` controls the live rectangle and ellipse preview dimensions, measured in logical board pixels. With Shape Pen it names the shape that release will commit, such as "Triangle 120 × 90" or "Line 140", and stays hidden while the stroke is still ink. Ellipse values match the diameter that will be committed, so an odd drag span rounds down to the nearest even diameter. It defaults to `true` and is separate from `capture.region.show_size_readout`, which describes a region-capture selection.
+- **Scroll passthrough**: `scroll_passthrough` sends the plain mouse wheel and touchpad scroll to the window under the overlay, so a paper or slide scrolls while the ink stays where it is on screen. Shift+wheel (font size), Ctrl+wheel (zoom), and Alt+wheel (stroke width) keep their meaning, as does a wheel over a toolbar, a panel, an open dialog, or a Spotlight loupe. It applies only on a transparent board that is not frozen or zoomed, and only between strokes: a wheel turned while a button is held stays with wayscriber. Clicks and drags never reach the window below. The overlay replays each wheel frame through `zwlr_virtual_pointer_manager_v1`, which wlroots-based compositors offer (checked on Sway); without it the option logs one warning and the wheel keeps changing the stroke width. With Sway's `focus_follows_mouse`, each scroll focuses the window below in the tree for an instant; the overlay keeps the keyboard. Defaults to `false`.
 - **Capability warnings**: `show_capabilities_warning` independently controls compositor limitation warnings; disabling tutorials does not hide safety, configuration, or capability diagnostics.
 - **Tool preview**: `show_tool_preview` toggles the cursor bubble.
 - **Offsets**: `top_offset` and `top_offset_y` are the authored default top-toolbar position. Dragging the strip saves its position as a runtime preference in `runtime-ui.toml` and leaves these untouched; editing one here again takes over from the saved drag.

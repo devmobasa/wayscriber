@@ -15,6 +15,7 @@ impl WaylandState {
         event: &PointerEvent,
         routed: RoutedInput,
     ) {
+        self.wheel_replay.pointer_entered();
         if routed.surface == InputSurface::Foreign {
             return;
         }

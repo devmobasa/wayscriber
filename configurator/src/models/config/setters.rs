@@ -190,6 +190,7 @@ impl ConfigDraft {
             ToggleField::UiShowCapabilitiesWarning => self.ui_show_capabilities_warning = value,
             ToggleField::UiShowOnboardingHints => self.ui_show_onboarding_hints = value,
             ToggleField::UiShowShapeSizeReadout => self.ui_show_shape_size_readout = value,
+            ToggleField::UiScrollPassthrough => self.ui_scroll_passthrough = value,
             ToggleField::UiShowStatusBoardBadge => self.ui_show_status_board_badge = value,
             ToggleField::UiShowStatusPageBadge => self.ui_show_status_page_badge = value,
             ToggleField::UiShowToolbarHint => self.ui_show_toolbar_hint = value,

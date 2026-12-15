@@ -135,6 +135,12 @@ pub struct UiConfig {
     #[serde(default = "default_show_shape_size_readout")]
     pub show_shape_size_readout: bool,
 
+    /// Send the plain mouse wheel and touchpad scroll to the window under a
+    /// transparent overlay instead of changing the stroke width; Alt+wheel
+    /// still changes it. Needs `zwlr_virtual_pointer_manager_v1`.
+    #[serde(default)]
+    pub scroll_passthrough: bool,
+
     /// Preferred output name for the xdg-shell fallback overlay (GNOME).
     /// Falls back to last entered output or first available.
     #[serde(default)]
@@ -232,6 +238,7 @@ impl Default for UiConfig {
             show_capabilities_warning: default_show_capabilities_warning(),
             show_onboarding_hints: default_show_onboarding_hints(),
             show_shape_size_readout: default_show_shape_size_readout(),
+            scroll_passthrough: false,
             preferred_output: None,
             multi_monitor_enabled: default_multi_monitor_enabled(),
             keep_light_overlays_on_all_outputs: false,

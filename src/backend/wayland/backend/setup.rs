@@ -19,6 +19,7 @@ use wayland_protocols::ext::image_capture_source::v1::client::ext_output_image_c
 use wayland_protocols::ext::image_copy_capture::v1::client::ext_image_copy_capture_manager_v1::ExtImageCopyCaptureManagerV1;
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
 use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
+use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1;
 use wayland_client::globals::GlobalList;
 
 use crate::env_vars::{XDG_CURRENT_DESKTOP_ENV, XDG_SESSION_DESKTOP_ENV};
@@ -41,6 +42,7 @@ pub(super) struct WaylandSetup {
     pub(super) screencopy_manager: Option<ZwlrScreencopyManagerV1>,
     pub(super) ext_image_copy_managers: Option<ExtImageCopyManagers>,
     pub(super) text_input_manager: Option<ZwpTextInputManagerV3>,
+    pub(super) virtual_pointer_manager: Option<ZwlrVirtualPointerManagerV1>,
     pub(super) layer_shell_available: bool,
 }
 
@@ -202,6 +204,11 @@ pub(super) fn setup_wayland() -> Result<WaylandSetup> {
     // (single-key characters only).
     let text_input_manager = bind_text_input_manager(&globals, &qh);
 
+    let virtual_pointer_manager = globals
+        .bind::<ZwlrVirtualPointerManagerV1, _, _>(&qh, 1..=2, ())
+        .inspect_err(|err| debug!("zwlr_virtual_pointer_manager_v1 not available: {err}"))
+        .ok();
+
     let layer_shell_available = layer_shell.is_some();
 
     let state_globals = ProtocolGlobals::from_seed(ProtocolGlobalsSeed {
@@ -227,6 +234,7 @@ pub(super) fn setup_wayland() -> Result<WaylandSetup> {
         screencopy_manager,
         ext_image_copy_managers,
         text_input_manager,
+        virtual_pointer_manager,
         layer_shell_available,
     })
 }
