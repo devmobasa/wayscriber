@@ -28,6 +28,9 @@ impl PointerHandler for WaylandState {
         events: &[PointerEvent],
     ) {
         for event in events {
+            if self.wheel_replay.takes_echo(&event.kind) {
+                continue;
+            }
             let routed = self.route_input(&event.surface, event.position);
             if self.light_output_session_pending() {
                 match event.kind {

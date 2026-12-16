@@ -13,7 +13,7 @@ use crate::ui::toolbar::{RuntimeUiPersistenceMode, RuntimeUiPersistenceSnapshot}
 use crate::ui_text::UiTextEngine;
 use crate::{env_vars, launch_environment, paths};
 
-use super::super::state::{WaylandState, WaylandStateInit};
+use super::super::state::{PointerInjector, WaylandState, WaylandStateInit};
 use super::WaylandBackend;
 use super::runtime_wake::RuntimeWakeSource;
 use super::setup::WaylandSetup;
@@ -79,6 +79,11 @@ pub(super) fn init_state(backend: &WaylandBackend, setup: WaylandSetup) -> Resul
 
     #[cfg(feature = "tablet-input")]
     let tablet_manager = tablet::bind_tablet_manager(&setup, &config);
+    let pointer_injector = config
+        .ui
+        .scroll_passthrough
+        .then(|| PointerInjector::bind(&setup.globals, &setup.qh))
+        .flatten();
 
     let mut input_state = InputState::from_config(&config);
     config::notify_config_load_failure(
@@ -233,7 +238,7 @@ pub(super) fn init_state(backend: &WaylandBackend, setup: WaylandSetup) -> Resul
         ext_image_copy_managers: setup.ext_image_copy_managers,
         portal_freeze_supported,
         text_input_manager: setup.text_input_manager,
-        pointer_injector: setup.pointer_injector,
+        pointer_injector,
         #[cfg(feature = "tablet-input")]
         tablet_manager,
     });

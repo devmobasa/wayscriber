@@ -4,6 +4,7 @@ use smithay_client_toolkit::seat::pointer::{
     AxisScroll, PointerData, PointerEvent, PointerEventKind,
 };
 use wayland_client::Proxy;
+use wayland_client::globals::GlobalList;
 use wayland_client::protocol::wl_callback::{self, WlCallback};
 use wayland_client::protocol::wl_pointer::{Axis, AxisSource, WlPointer};
 use wayland_client::protocol::wl_seat::WlSeat;
@@ -14,19 +15,22 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1:
 
 use super::WaylandState;
 
-impl Dispatch<WlCallback, ReplayBatch> for WaylandState {
+impl Dispatch<WlCallback, ReplaySync> for WaylandState {
     fn event(
         state: &mut Self,
         _: &WlCallback,
         event: wl_callback::Event,
-        batch: &ReplayBatch,
+        sync: &ReplaySync,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         let wl_callback::Event::Done { .. } = event else {
             unreachable!("wl_callback has no other event");
         };
-        state.wheel_replay.batch_done(batch.0);
+        match sync {
+            ReplaySync::Start => state.wheel_replay.batch_started(),
+            ReplaySync::End => state.wheel_replay.batch_finished(),
+        }
     }
 }
 
@@ -47,20 +51,25 @@ pub(in crate::backend::wayland) struct WheelReplay {
     /// The compositor keeps pointer focus on the overlay while one is held,
     /// so a replay would come straight back.
     held_buttons: Vec<u32>,
-    batches_sent: u64,
-    /// `batches_sent` at the last pointer leave: a batch sent before it moved
-    /// focus off the overlay.
-    left_after: u64,
+    /// Between the `wl_display.sync` pair around a batch: the compositor is
+    /// dispatching it, so motion and wheel on the overlay are the batch's own.
+    in_batch: bool,
+    /// A button was down when the compositor read the batch, so its implicit
+    /// grab kept focus on the overlay.
+    grabbed: bool,
+    left: bool,
     /// Consecutive batches the compositor finished without moving focus.
     strikes: u8,
 }
 
-/// Sequence number of a replay batch, on the `wl_display.sync` that ends it.
-struct ReplayBatch(u64);
+/// The `wl_display.sync` on either side of a replay batch.
+enum ReplaySync {
+    Start,
+    End,
+}
 
-/// One strike is a button that went down before the compositor read the
-/// batch; more in a row mean the compositor keeps pointer focus on a surface
-/// with an empty input region, and every replay comes back to the overlay.
+/// The compositor keeps pointer focus on a surface with an empty input region,
+/// so every replay comes back to the overlay.
 const STRIKES_TO_DISABLE: u8 = 3;
 
 impl WheelReplay {
@@ -76,8 +85,9 @@ impl WheelReplay {
         Self {
             injector,
             held_buttons: Vec::new(),
-            batches_sent: 0,
-            left_after: 0,
+            in_batch: false,
+            grabbed: false,
+            left: false,
             strikes: 0,
         }
     }
@@ -102,11 +112,36 @@ impl WheelReplay {
     /// Button state is undefined after leave (`wl_pointer`).
     pub(in crate::backend::wayland) fn pointer_left(&mut self) {
         self.held_buttons.clear();
-        self.left_after = self.batches_sent;
+        self.left = true;
     }
 
-    fn batch_done(&mut self, batch: u64) {
-        if self.left_after >= batch {
+    /// Whether `kind` is the injected pointer's own motion or wheel, come back
+    /// to the overlay instead of reaching the window below.
+    pub(in crate::backend::wayland) fn takes_echo(&self, kind: &PointerEventKind) -> bool {
+        self.in_batch
+            && matches!(
+                kind,
+                PointerEventKind::Motion { .. } | PointerEventKind::Axis { .. }
+            )
+    }
+
+    fn batch_started(&mut self) {
+        assert!(
+            !self.in_batch,
+            "the compositor answers syncs in request order"
+        );
+        self.in_batch = true;
+        self.grabbed = !self.held_buttons.is_empty();
+        self.left = false;
+    }
+
+    fn batch_finished(&mut self) {
+        assert!(self.in_batch, "each batch opens with its own sync");
+        self.in_batch = false;
+        if self.grabbed {
+            return;
+        }
+        if self.left {
             self.strikes = 0;
             return;
         }
@@ -139,6 +174,32 @@ fn whole_notches(scroll: AxisScroll) -> i32 {
 }
 
 impl PointerInjector {
+    pub(in crate::backend::wayland) fn bind(
+        globals: &GlobalList,
+        qh: &QueueHandle<WaylandState>,
+    ) -> Option<Self> {
+        match globals.bind::<ZwlrVirtualPointerManagerV1, _, _>(qh, 1..=2, ()) {
+            Ok(manager) => Some(Self::Wlr {
+                manager,
+                pointer: None,
+            }),
+            Err(err) => {
+                debug!("zwlr_virtual_pointer_manager_v1 not available: {err}");
+                globals
+                    .bind::<OrgKdeKwinFakeInput, _, _>(qh, 1..=1, ())
+                    .inspect_err(|err| debug!("org_kde_kwin_fake_input not available: {err}"))
+                    .ok()
+                    .map(|fake| {
+                        fake.authenticate(
+                            "wayscriber".into(),
+                            "scroll the window under the overlay".into(),
+                        );
+                        Self::KwinFakeInput(fake)
+                    })
+            }
+        }
+    }
+
     fn wlr_pointer(
         manager: &ZwlrVirtualPointerManagerV1,
         pointer: &mut Option<(WlSeat, ZwlrVirtualPointerV1)>,
@@ -281,6 +342,7 @@ impl WaylandState {
         // position changes, so focus moves with a pixel step taken back after.
         let step = if event.position.0 >= 1.0 { -1.0 } else { 1.0 };
 
+        conn.display().sync(qh, ReplaySync::Start);
         surface.set_input_region(Some(empty.wl_region()));
         surface.commit();
         injector.motion(&seat, qh, time, step);
@@ -288,9 +350,7 @@ impl WaylandState {
         surface.set_input_region(None);
         surface.commit();
         injector.motion(&seat, qh, time, -step);
-        self.wheel_replay.batches_sent += 1;
-        conn.display()
-            .sync(qh, ReplayBatch(self.wheel_replay.batches_sent));
+        conn.display().sync(qh, ReplaySync::End);
 
         // A failed flush here is retried by the event loop's own flush, which
         // reports a dead connection.

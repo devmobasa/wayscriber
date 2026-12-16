@@ -291,3 +291,55 @@ fn alt_text_drag_ends_through_the_real_pointer_release_handler() {
         }
     }
 }
+
+/// A press that reaches the compositor before it reads a wheel replay keeps the
+/// replay on the overlay under its implicit grab, so the frame comes back.
+#[test]
+fn a_press_racing_a_wheel_replay_keeps_the_width_and_the_passthrough() {
+    let mut config = Config::default();
+    config.ui.scroll_passthrough = true;
+    let mut fixture = HandlerFixture::new(config);
+    let pointer = fixture.enter_pointer(500, 400);
+    let width = fixture.state.input_state.thickness_for_active_tool();
+    let notch: [(u32, &[u32]); 3] = [(6, &[0]), (8, &[0, 1]), (4, &[0, 0, 15 * 256])];
+
+    // Three in a row once switched the passthrough off for the session.
+    for round in 0..3 {
+        fixture.pointer_frame(pointer, &notch);
+        fixture.pointer_frame(pointer, &[(3, &[1, 0, BTN_LEFT, 1])]);
+        let mut syncs = fixture.replay_syncs();
+        let end = syncs.pop().unwrap();
+        for start in syncs {
+            fixture.complete_callback(start);
+        }
+        fixture.pointer_frame(pointer, &[(2, &[0, 499 * 256, 400 * 256])]);
+        fixture.pointer_frame(pointer, &notch);
+        fixture.pointer_frame(pointer, &[(2, &[0, 500 * 256, 400 * 256])]);
+        fixture.complete_callback(end);
+        fixture.pointer_frame(pointer, &[(3, &[2, 0, BTN_LEFT, 0])]);
+
+        assert_eq!(
+            fixture.state.input_state.thickness_for_active_tool(),
+            width,
+            "round {round}: the echoed notch changed the stroke width"
+        );
+        let Some(Shape::Freehand { points, .. }) = fixture
+            .state
+            .input_state
+            .boards
+            .active_frame()
+            .shapes
+            .last()
+            .map(|shape| &shape.shape)
+        else {
+            panic!("round {round}: the click left no dot");
+        };
+        assert!(
+            points.iter().all(|point| *point == (500.0, 400.0)),
+            "round {round}: the replay's pixel step reached the stroke: {points:?}"
+        );
+    }
+
+    fixture.pointer_frame(pointer, &notch);
+    assert!(!fixture.replay_syncs().is_empty());
+}

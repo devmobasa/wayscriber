@@ -28,7 +28,7 @@ use crate::backend::wayland::session::{
     HomeSession, PersistenceController, SessionHome, SessionLaunch, session_target,
 };
 use crate::backend::wayland::state::{
-    ProtocolGlobals, ProtocolGlobalsSeed, WaylandState, WaylandStateInit,
+    PointerInjector, ProtocolGlobals, ProtocolGlobalsSeed, WaylandState, WaylandStateInit,
 };
 use crate::capture::CaptureManager;
 use crate::config::Config;
@@ -82,6 +82,7 @@ impl HandlerFixture {
     fn new_inner(config: Config, output_count: u32, backend: CaptureFixtureBackend) -> Self {
         let (client, mut peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let wheel_injector = config.ui.scroll_passthrough;
         let bootstrap = thread::spawn(move || {
             loop {
                 let request = read_request(&mut peer);
@@ -89,7 +90,7 @@ impl HandlerFixture {
                 let id = request.first_word();
                 match request.opcode {
                     1 => {
-                        let advertised = advertised_globals(backend, output_count);
+                        let advertised = advertised_globals(backend, output_count, wheel_injector);
                         for (name, interface, version) in advertised {
                             let mut body = Vec::new();
                             body.extend_from_slice(&u32::to_ne_bytes(name));
@@ -193,7 +194,9 @@ impl HandlerFixture {
             ext_image_copy_managers,
             portal_freeze_supported: backend == CaptureFixtureBackend::Portal,
             text_input_manager: None,
-            pointer_injector: None,
+            pointer_injector: wheel_injector
+                .then(|| PointerInjector::bind(&globals, &qh))
+                .flatten(),
             #[cfg(feature = "tablet-input")]
             tablet_manager: None,
         });
@@ -344,6 +347,65 @@ impl HandlerFixture {
         }
     }
 
+    /// Gives the seat a pointer that enters the main surface at `(x, y)`, and
+    /// returns its object id.
+    pub fn enter_pointer(&mut self, x: i32, y: i32) -> u32 {
+        let seat = self.state.protocol.seat().seats().next().unwrap();
+        let seat = seat.id().protocol_id();
+        send(&mut self.peer, seat, 0, &1u32.to_ne_bytes());
+        self.dispatch_peer_events();
+
+        self.conn.flush().unwrap();
+        let pointer = loop {
+            let request = read_request(&mut self.peer);
+            if request.object == seat && request.opcode == 0 {
+                break request.first_word();
+            }
+        };
+        let surface = self.state.surface.wl_surface().unwrap().id().protocol_id();
+        self.pointer_frame(pointer, &[(0, &[0, surface, fixed(x), fixed(y)])]);
+        pointer
+    }
+
+    /// Sends `wl_pointer` events as one frame.
+    pub fn pointer_frame(&mut self, pointer: u32, events: &[(u32, &[u32])]) {
+        for (opcode, args) in events {
+            let payload = args
+                .iter()
+                .flat_map(|word| word.to_ne_bytes())
+                .collect::<Vec<_>>();
+            send(&mut self.peer, pointer, *opcode, &payload);
+        }
+        send(&mut self.peer, pointer, 5, &[]);
+        self.dispatch_peer_events();
+    }
+
+    /// The `wl_display.sync` callbacks of the next wheel replay, which ends
+    /// with one after restoring the main surface's input region.
+    pub fn replay_syncs(&mut self) -> Vec<u32> {
+        let surface = self.state.surface.wl_surface().unwrap().id().protocol_id();
+        self.conn.flush().unwrap();
+        let mut syncs = Vec::new();
+        let mut commits = 0;
+        loop {
+            let request = read_request(&mut self.peer);
+            if request.object == surface && request.opcode == 6 {
+                commits += 1;
+            }
+            if request.object == 1 && request.opcode == 0 {
+                syncs.push(request.first_word());
+                if commits == 2 {
+                    return syncs;
+                }
+            }
+        }
+    }
+
+    pub fn complete_callback(&mut self, callback: u32) {
+        send(&mut self.peer, callback, 0, &0u32.to_ne_bytes());
+        self.dispatch_peer_events();
+    }
+
     pub fn complete_surface_frame(&mut self, surface: u32) {
         self.conn.flush().unwrap();
         let callback = if let Some(index) = self
@@ -398,6 +460,10 @@ fn read_request(peer: &mut UnixStream) -> PeerRequest {
     }
 }
 
+fn fixed(value: i32) -> u32 {
+    (value * 256).cast_unsigned()
+}
+
 fn append_string(body: &mut Vec<u8>, value: &str) {
     body.extend_from_slice(&((value.len() + 1) as u32).to_ne_bytes());
     body.extend_from_slice(value.as_bytes());
@@ -417,6 +483,7 @@ fn send(peer: &mut UnixStream, object: u32, opcode: u32, payload: &[u8]) {
 fn advertised_globals(
     backend: CaptureFixtureBackend,
     output_count: u32,
+    wheel_injector: bool,
 ) -> Vec<(u32, &'static str, u32)> {
     let mut advertised = vec![
         (1, "wl_compositor", 6),
@@ -439,6 +506,10 @@ fn advertised_globals(
         CaptureFixtureBackend::WlrScreencopy | CaptureFixtureBackend::LayerShell
     ) {
         advertised.push((22, "zwlr_screencopy_manager_v1", 3));
+    }
+    if wheel_injector {
+        advertised.push((24, "wl_seat", 7));
+        advertised.push((25, "zwlr_virtual_pointer_manager_v1", 2));
     }
 
     advertised

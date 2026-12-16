@@ -132,13 +132,15 @@ enum CanvasWheelRoute {
     Thickness,
     /// `[ui] scroll_passthrough`: replayed to the window under the overlay.
     WindowBelow,
+    /// `[ui] scroll_passthrough` mid-gesture.
+    Nowhere,
 }
 
 /// What a wheel frame no surface claimed does on the canvas. Shift+wheel sizes
 /// text and any other modifier keeps the stroke width, so Alt+wheel is the
 /// width while the plain wheel scrolls the window showing through the board.
-/// A held button leaves the overlay with the compositor's implicit grab, so
-/// mid-gesture wheels stay here.
+/// A held button keeps the overlay under the compositor's implicit grab, so a
+/// mid-gesture replay would come straight back.
 fn canvas_wheel_route(
     modifiers: Modifiers,
     passthrough: bool,
@@ -149,10 +151,12 @@ fn canvas_wheel_route(
         !(modifiers.shift || modifiers.ctrl || modifiers.alt || modifiers.logo || modifiers.tab);
     if modifiers.shift {
         CanvasWheelRoute::FontSize
-    } else if plain && passthrough && drawing_idle && desktop_visible {
+    } else if !(plain && passthrough && desktop_visible) {
+        CanvasWheelRoute::Thickness
+    } else if drawing_idle {
         CanvasWheelRoute::WindowBelow
     } else {
-        CanvasWheelRoute::Thickness
+        CanvasWheelRoute::Nowhere
     }
 }
 
@@ -342,6 +346,7 @@ impl WaylandState {
         );
         match (route, scroll_direction.cmp(&0)) {
             (CanvasWheelRoute::WindowBelow, _) => self.replay_wheel_below(conn, qh, pointer, event),
+            (CanvasWheelRoute::Nowhere, _) => {}
             (CanvasWheelRoute::FontSize, Ordering::Greater) => {
                 self.input_state.adjust_font_size(-2.0);
                 debug!(
@@ -529,8 +534,8 @@ mod tests {
         );
         assert_eq!(
             canvas_wheel_route(plain, true, false, true),
-            CanvasWheelRoute::Thickness,
-            "a button is held: the compositor keeps the wheel on the overlay"
+            CanvasWheelRoute::Nowhere,
+            "mid-stroke, the plain wheel is neither a scroll nor the stroke width"
         );
         assert_eq!(
             canvas_wheel_route(plain, true, true, false),
