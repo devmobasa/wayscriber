@@ -86,11 +86,11 @@ fn try_handle_spotlight_axis(
     source: Option<wl_pointer::AxisSource>,
     now: Instant,
 ) -> bool {
-    let direction = scroll_direction(vertical);
-    if direction == 0 {
-        return false;
-    }
     let (canvas_x, canvas_y) = canvas_position;
+    // Horizontal scroll and a touchpad stop over a loupe stay off the window below.
+    if scroll_direction(vertical) == 0 {
+        return input_state.spotlight_covers(canvas_x, canvas_y);
+    }
     let claim = input_state.claim_spotlight_wheel_axis_at(
         canvas_x,
         canvas_y,
@@ -501,7 +501,7 @@ fn try_handle_properties_panel_axis(
     position: (f64, f64),
     scroll_direction: i32,
 ) -> bool {
-    if scroll_direction == 0 || input_state.modal_owns_wheel() {
+    if input_state.modal_owns_wheel() {
         return false;
     }
     let x = position.0.round() as i32;
@@ -786,6 +786,43 @@ mod tests {
             }),
             -1
         );
+    }
+
+    #[test]
+    fn horizontal_scroll_and_a_bare_stop_over_a_loupe_stay_with_it() {
+        let mut input_state = make_test_input_state();
+        input_state
+            .boards
+            .active_frame_mut()
+            .add_shape(Shape::Spotlight {
+                cx: 200,
+                cy: 200,
+                rx: 60,
+                ry: 40,
+                magnification: 2.0,
+            });
+        let mut deadline = None;
+        let stop = AxisScroll {
+            stop: true,
+            ..AxisScroll::default()
+        };
+
+        for position in [(200, 200), (10, 10)] {
+            assert_eq!(
+                try_handle_spotlight_axis(
+                    &mut input_state,
+                    &TextMeasurer::default(),
+                    &mut deadline,
+                    position,
+                    stop,
+                    Some(wl_pointer::AxisSource::Finger),
+                    Instant::now(),
+                ),
+                position == (200, 200),
+                "a frame without vertical travel at {position:?}"
+            );
+        }
+        assert!(deadline.is_none());
     }
 
     #[test]

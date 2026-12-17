@@ -79,11 +79,8 @@ pub(super) fn init_state(backend: &WaylandBackend, setup: WaylandSetup) -> Resul
 
     #[cfg(feature = "tablet-input")]
     let tablet_manager = tablet::bind_tablet_manager(&setup, &config);
-    let pointer_injector = config
-        .ui
-        .scroll_passthrough
-        .then(|| PointerInjector::bind(&setup.globals, &setup.qh))
-        .flatten();
+    let pointer_injector =
+        PointerInjector::bind(config.ui.scroll_passthrough, &setup.globals, &setup.qh);
 
     let mut input_state = InputState::from_config(&config);
     config::notify_config_load_failure(

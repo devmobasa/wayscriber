@@ -495,9 +495,16 @@ fn wheel_over_a_row_steps_it_and_the_rest_of_the_panel_swallows_it() {
     );
     assert_eq!(rect_of(&state, id).2, 3.0);
 
+    assert!(
+        state.properties_panel_wheel_with(&measurer, x, y, 0),
+        "horizontal scroll and a touchpad stop over the panel stay with it"
+    );
+    assert_eq!(rect_of(&state, id).2, 3.0);
+
     let layout = *state.properties_panel_layout().unwrap();
     let off_panel = (layout.origin_x - 20.0) as i32;
     assert!(!state.properties_panel_wheel_with(&measurer, off_panel, y, -1));
+    assert!(!state.properties_panel_wheel_with(&measurer, off_panel, y, 0));
 }
 
 #[test]

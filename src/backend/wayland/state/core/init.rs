@@ -51,10 +51,7 @@ impl WaylandState {
             #[cfg(feature = "tablet-input")]
             tablet_manager,
         } = init;
-        let wheel_replay = super::super::wheel_replay::WheelReplay::new(
-            pointer_injector,
-            config.ui.scroll_passthrough,
-        );
+        let wheel_replay = super::super::wheel_replay::WheelReplay::new(pointer_injector);
         #[cfg(feature = "tablet-input")]
         let tablet_settings = {
             TabletSettings {

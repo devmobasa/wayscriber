@@ -246,6 +246,10 @@ impl InputState {
         })
     }
 
+    pub(crate) fn spotlight_covers(&self, x: i32, y: i32) -> bool {
+        self.spotlight_wheel_target_at(x, y).is_some()
+    }
+
     /// Claims a vertical axis frame for the topmost loupe and converts it to
     /// 0.25x magnification steps.
     ///

@@ -82,7 +82,6 @@ impl HandlerFixture {
     fn new_inner(config: Config, output_count: u32, backend: CaptureFixtureBackend) -> Self {
         let (client, mut peer) = UnixStream::pair().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let wheel_injector = config.ui.scroll_passthrough;
         let bootstrap = thread::spawn(move || {
             loop {
                 let request = read_request(&mut peer);
@@ -90,7 +89,7 @@ impl HandlerFixture {
                 let id = request.first_word();
                 match request.opcode {
                     1 => {
-                        let advertised = advertised_globals(backend, output_count, wheel_injector);
+                        let advertised = advertised_globals(backend, output_count);
                         for (name, interface, version) in advertised {
                             let mut body = Vec::new();
                             body.extend_from_slice(&u32::to_ne_bytes(name));
@@ -158,6 +157,7 @@ impl HandlerFixture {
 
         // Placement follows the configured preference, as at startup without env overrides.
         let xdg_fullscreen = config.ui.xdg_fullscreen;
+        let pointer_injector = PointerInjector::bind(config.ui.scroll_passthrough, &globals, &qh);
         let mut state = WaylandState::new(WaylandStateInit {
             ui_text: UiTextEngine::default(),
             text_measurer: TextMeasurer::default(),
@@ -194,9 +194,7 @@ impl HandlerFixture {
             ext_image_copy_managers,
             portal_freeze_supported: backend == CaptureFixtureBackend::Portal,
             text_input_manager: None,
-            pointer_injector: wheel_injector
-                .then(|| PointerInjector::bind(&globals, &qh))
-                .flatten(),
+            pointer_injector,
             #[cfg(feature = "tablet-input")]
             tablet_manager: None,
         });
@@ -483,7 +481,6 @@ fn send(peer: &mut UnixStream, object: u32, opcode: u32, payload: &[u8]) {
 fn advertised_globals(
     backend: CaptureFixtureBackend,
     output_count: u32,
-    wheel_injector: bool,
 ) -> Vec<(u32, &'static str, u32)> {
     let mut advertised = vec![
         (1, "wl_compositor", 6),
@@ -507,10 +504,8 @@ fn advertised_globals(
     ) {
         advertised.push((22, "zwlr_screencopy_manager_v1", 3));
     }
-    if wheel_injector {
-        advertised.push((24, "wl_seat", 7));
-        advertised.push((25, "zwlr_virtual_pointer_manager_v1", 2));
-    }
+    advertised.push((24, "wl_seat", 7));
+    advertised.push((25, "zwlr_virtual_pointer_manager_v1", 2));
 
     advertised
 }

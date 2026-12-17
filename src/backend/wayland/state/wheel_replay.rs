@@ -73,15 +73,7 @@ enum ReplaySync {
 const STRIKES_TO_DISABLE: u8 = 3;
 
 impl WheelReplay {
-    pub(in crate::backend::wayland) fn new(
-        injector: Option<PointerInjector>,
-        enabled: bool,
-    ) -> Self {
-        if enabled && injector.is_none() {
-            warn!(
-                "ui.scroll_passthrough is on, but the compositor offers neither zwlr_virtual_pointer_manager_v1 nor org_kde_kwin_fake_input; the wheel stays with wayscriber"
-            );
-        }
+    pub(in crate::backend::wayland) fn new(injector: Option<PointerInjector>) -> Self {
         Self {
             injector,
             held_buttons: Vec::new(),
@@ -174,11 +166,17 @@ fn whole_notches(scroll: AxisScroll) -> i32 {
 }
 
 impl PointerInjector {
+    /// `[ui] scroll_passthrough` is the only reason to bind an injector.
     pub(in crate::backend::wayland) fn bind(
+        scroll_passthrough: bool,
         globals: &GlobalList,
         qh: &QueueHandle<WaylandState>,
     ) -> Option<Self> {
-        match globals.bind::<ZwlrVirtualPointerManagerV1, _, _>(qh, 1..=2, ()) {
+        if !scroll_passthrough {
+            return None;
+        }
+
+        let injector = match globals.bind::<ZwlrVirtualPointerManagerV1, _, _>(qh, 1..=2, ()) {
             Ok(manager) => Some(Self::Wlr {
                 manager,
                 pointer: None,
@@ -197,7 +195,13 @@ impl PointerInjector {
                         Self::KwinFakeInput(fake)
                     })
             }
+        };
+        if injector.is_none() {
+            warn!(
+                "ui.scroll_passthrough is on, but the compositor offers neither zwlr_virtual_pointer_manager_v1 nor org_kde_kwin_fake_input; the wheel stays with wayscriber"
+            );
         }
+        injector
     }
 
     fn wlr_pointer(
@@ -295,9 +299,9 @@ impl WaylandState {
     ///
     /// The overlay's input region is emptied, the injected pointer re-picks
     /// focus with a motion, the frame is replayed, and region and focus are
-    /// restored, all in one write. The compositor dispatches every request
-    /// of one read before it routes the next physical event, so no button can
-    /// reach the window below while the region is empty.
+    /// restored, all in one write. Compositors dispatch every request of one
+    /// read before routing the next physical event, which keeps buttons off
+    /// the window below while the region is empty; Wayland does not promise it.
     pub(in crate::backend::wayland) fn replay_wheel_below(
         &mut self,
         conn: &Connection,
@@ -339,16 +343,20 @@ impl WaylandState {
             .as_mut()
             .expect("the canvas wheel route replays only with an injector bound");
         // Hyprland re-picks pointer focus only when the cursor's whole-pixel
-        // position changes, so focus moves with a pixel step taken back after.
+        // position changes. The step away is taken while the overlay still
+        // covers the screen, so focus is re-picked on the way back, under the
+        // original pixel rather than in a neighbouring window.
         let step = if event.position.0 >= 1.0 { -1.0 } else { 1.0 };
 
         conn.display().sync(qh, ReplaySync::Start);
+        injector.motion(&seat, qh, time, step);
         surface.set_input_region(Some(empty.wl_region()));
         surface.commit();
-        injector.motion(&seat, qh, time, step);
+        injector.motion(&seat, qh, time, -step);
         injector.scroll(&seat, qh, time, source, vertical, horizontal);
         surface.set_input_region(None);
         surface.commit();
+        injector.motion(&seat, qh, time, step);
         injector.motion(&seat, qh, time, -step);
         conn.display().sync(qh, ReplaySync::End);
 
