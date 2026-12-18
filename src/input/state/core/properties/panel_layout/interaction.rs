@@ -163,6 +163,9 @@ impl InputState {
         if !self.is_properties_panel_open() || !self.properties_panel_contains(x, y) {
             return false;
         }
+        if scroll_direction == 0 {
+            return true;
+        }
         if self.scroll_properties_panel_rows(scroll_direction) {
             return true;
         }

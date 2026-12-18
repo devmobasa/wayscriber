@@ -705,6 +705,8 @@ fn exact_general_ui_field_labels_match_general_ui_section() {
         "show_shape_size_readout",
         "rectangle ellipse preview",
         "logical board pixels",
+        "scroll the window below",
+        "scroll_passthrough",
     ] {
         let (mut app, _effects) = ConfiguratorApp::new_app();
         app.search_query = SearchQuery::new(query);

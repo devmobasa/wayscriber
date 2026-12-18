@@ -36,6 +36,7 @@ impl ConfigDraft {
         config.ui.show_capabilities_warning = self.ui_show_capabilities_warning;
         config.ui.show_onboarding_hints = self.ui_show_onboarding_hints;
         config.ui.show_shape_size_readout = self.ui_show_shape_size_readout;
+        config.ui.scroll_passthrough = self.ui_scroll_passthrough;
         config.ui.keep_light_overlays_on_all_outputs = self.ui_keep_light_overlays_on_all_outputs;
         config.ui.show_light_mode_toasts = self.ui_show_light_mode_toasts;
         config.ui.context_menu.enabled = self.ui_context_menu_enabled;

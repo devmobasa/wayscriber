@@ -354,6 +354,7 @@ internal static class ChecksCommand
         ["unicode-segmentation"] = [],
         ["wayland-client"] = ["wayland"],
         ["wayland-protocols"] = [],
+        ["wayland-protocols-plasma"] = [],
         ["wayland-protocols-wlr"] = [],
         ["xkbcommon"] = ["libxkbcommon"],
         ["zbus"] = [],

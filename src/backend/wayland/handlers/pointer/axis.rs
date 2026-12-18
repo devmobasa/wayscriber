@@ -2,9 +2,10 @@ use std::cmp::Ordering;
 use std::time::Duration;
 
 use log::debug;
-use smithay_client_toolkit::seat::pointer::{AxisScroll, PointerEvent};
+use smithay_client_toolkit::seat::pointer::{AxisScroll, PointerEvent, PointerEventKind};
 use std::time::Instant;
 use wayland_client::protocol::wl_pointer;
+use wayland_client::{Connection, QueueHandle};
 
 use crate::draw::TextMeasurer;
 use crate::input::DrawingState;
@@ -12,6 +13,7 @@ use crate::input::DrawingState;
 use super::super::route::{InputSurface, RoutedInput};
 use crate::backend::wayland::state::WaylandState;
 use crate::input::Tool;
+use crate::input::modifiers::Modifiers;
 use crate::input::state::{InputState, SpotlightWheelClaim, SpotlightWheelOutcome};
 
 /// Quiet period after which a discrete wheel burst over a loupe is finished.
@@ -84,11 +86,11 @@ fn try_handle_spotlight_axis(
     source: Option<wl_pointer::AxisSource>,
     now: Instant,
 ) -> bool {
-    let direction = scroll_direction(vertical);
-    if direction == 0 {
-        return false;
-    }
     let (canvas_x, canvas_y) = canvas_position;
+    // Horizontal scroll and a touchpad stop over a loupe stay off the window below.
+    if scroll_direction(vertical) == 0 {
+        return input_state.spotlight_covers(canvas_x, canvas_y);
+    }
     let claim = input_state.claim_spotlight_wheel_axis_at(
         canvas_x,
         canvas_y,
@@ -124,6 +126,40 @@ fn try_handle_spotlight_axis(
     true
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CanvasWheelRoute {
+    FontSize,
+    Thickness,
+    /// `[ui] scroll_passthrough`: replayed to the window under the overlay.
+    WindowBelow,
+    /// `[ui] scroll_passthrough` mid-gesture.
+    Nowhere,
+}
+
+/// What a wheel frame no surface claimed does on the canvas. Shift+wheel sizes
+/// text and any other modifier keeps the stroke width, so Alt+wheel is the
+/// width while the plain wheel scrolls the window showing through the board.
+/// A held button keeps the overlay under the compositor's implicit grab, so a
+/// mid-gesture replay would come straight back.
+fn canvas_wheel_route(
+    modifiers: Modifiers,
+    passthrough: bool,
+    drawing_idle: bool,
+    desktop_visible: bool,
+) -> CanvasWheelRoute {
+    let plain =
+        !(modifiers.shift || modifiers.ctrl || modifiers.alt || modifiers.logo || modifiers.tab);
+    if modifiers.shift {
+        CanvasWheelRoute::FontSize
+    } else if !(plain && passthrough && desktop_visible) {
+        CanvasWheelRoute::Thickness
+    } else if drawing_idle {
+        CanvasWheelRoute::WindowBelow
+    } else {
+        CanvasWheelRoute::Nowhere
+    }
+}
+
 /// Ctrl+wheel zooms at the pointer, as in most canvas apps; Ctrl+Alt+wheel is
 /// the older binding and keeps working. Ctrl+Shift+wheel stays the font-size
 /// gesture, and a plain wheel still sets the stroke width.
@@ -134,10 +170,11 @@ fn wheel_zooms(ctrl: bool, shift: bool, alt: bool) -> bool {
 impl WaylandState {
     pub(super) fn handle_pointer_axis(
         &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+        pointer: &wl_pointer::WlPointer,
         event: &PointerEvent,
         routed: RoutedInput,
-        vertical: AxisScroll,
-        source: Option<wl_pointer::AxisSource>,
     ) {
         self.pointer.reconcile_contacts(
             &self.input_state,
@@ -145,8 +182,14 @@ impl WaylandState {
             self.toolbar_drag.is_moving() || self.toolbar_drag.item_dragging(),
         );
 
-        let stopped = vertical.stop;
-        self.handle_pointer_axis_inner(event, routed, vertical, source);
+        let stopped = matches!(
+            event.kind,
+            PointerEventKind::Axis {
+                vertical: AxisScroll { stop: true, .. },
+                ..
+            }
+        );
+        self.handle_pointer_axis_inner(conn, qh, pointer, event, routed);
         // A finished scroll leaves no half notch waiting on a meter.
         if stopped {
             self.toolbar_chrome.reset_wheels();
@@ -160,11 +203,18 @@ impl WaylandState {
 
     fn handle_pointer_axis_inner(
         &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+        pointer: &wl_pointer::WlPointer,
         event: &PointerEvent,
         routed: RoutedInput,
-        vertical: AxisScroll,
-        source: Option<wl_pointer::AxisSource>,
     ) {
+        let PointerEventKind::Axis {
+            vertical, source, ..
+        } = event.kind
+        else {
+            unreachable!("pointer_frame hands only axis events to the axis handler");
+        };
         let scroll_direction = scroll_direction(vertical);
         // Report the physical wheel tick to the input HUD before any surface
         // claims it. Positive axis values scroll the content down, so a
@@ -285,26 +335,37 @@ impl WaylandState {
             return;
         }
 
-        match scroll_direction.cmp(&0) {
-            Ordering::Greater if self.input_state.modifiers.shift => {
+        let route = canvas_wheel_route(
+            self.input_state.modifiers,
+            self.config.ui.scroll_passthrough && self.wheel_replay.available(),
+            matches!(self.input_state.state, DrawingState::Idle)
+                && self.wheel_replay.no_button_held(),
+            self.input_state.board_is_transparent()
+                && !self.input_state.frozen_active()
+                && !self.input_state.zoom_active(),
+        );
+        match (route, scroll_direction.cmp(&0)) {
+            (CanvasWheelRoute::WindowBelow, _) => self.replay_wheel_below(conn, qh, pointer, event),
+            (CanvasWheelRoute::Nowhere, _) => {}
+            (CanvasWheelRoute::FontSize, Ordering::Greater) => {
                 self.input_state.adjust_font_size(-2.0);
                 debug!(
                     "Font size decreased: {:.1}px",
                     self.input_state.style.current_font_size
                 );
             }
-            Ordering::Less if self.input_state.modifiers.shift => {
+            (CanvasWheelRoute::FontSize, Ordering::Less) => {
                 self.input_state.adjust_font_size(2.0);
                 debug!(
                     "Font size increased: {:.1}px",
                     self.input_state.style.current_font_size
                 );
             }
-            Ordering::Greater | Ordering::Less => {
+            (CanvasWheelRoute::Thickness, Ordering::Greater | Ordering::Less) => {
                 let delta = if scroll_direction > 0 { -1.0 } else { 1.0 };
                 self.adjust_active_tool_thickness(delta, false);
             }
-            Ordering::Equal => {}
+            (CanvasWheelRoute::FontSize | CanvasWheelRoute::Thickness, Ordering::Equal) => {}
         }
     }
 
@@ -440,7 +501,7 @@ fn try_handle_properties_panel_axis(
     position: (f64, f64),
     scroll_direction: i32,
 ) -> bool {
-    if scroll_direction == 0 || input_state.modal_owns_wheel() {
+    if input_state.modal_owns_wheel() {
         return false;
     }
     let x = position.0.round() as i32;
@@ -458,6 +519,73 @@ mod tests {
     use crate::input::state::BoardPickerFocus;
     use crate::input::state::test_support::make_test_input_state;
     use std::time::Duration;
+
+    #[test]
+    fn scroll_passthrough_takes_only_the_plain_idle_wheel_over_the_desktop() {
+        let plain = Modifiers::new();
+        assert_eq!(
+            canvas_wheel_route(plain, true, true, true),
+            CanvasWheelRoute::WindowBelow
+        );
+        assert_eq!(
+            canvas_wheel_route(plain, false, true, true),
+            CanvasWheelRoute::Thickness,
+            "the option is off"
+        );
+        assert_eq!(
+            canvas_wheel_route(plain, true, false, true),
+            CanvasWheelRoute::Nowhere,
+            "mid-stroke, the plain wheel is neither a scroll nor the stroke width"
+        );
+        assert_eq!(
+            canvas_wheel_route(plain, true, true, false),
+            CanvasWheelRoute::Thickness,
+            "an opaque, frozen, or zoomed board hides the window below"
+        );
+        assert_eq!(
+            canvas_wheel_route(Modifiers { alt: true, ..plain }, true, true, true),
+            CanvasWheelRoute::Thickness,
+            "Alt+wheel is the stroke width while the plain wheel scrolls"
+        );
+        assert_eq!(
+            canvas_wheel_route(
+                Modifiers {
+                    logo: true,
+                    ..plain
+                },
+                true,
+                true,
+                true
+            ),
+            CanvasWheelRoute::Thickness
+        );
+        assert_eq!(
+            canvas_wheel_route(
+                Modifiers {
+                    shift: true,
+                    ..plain
+                },
+                true,
+                true,
+                true
+            ),
+            CanvasWheelRoute::FontSize
+        );
+        assert_eq!(
+            canvas_wheel_route(
+                Modifiers {
+                    shift: true,
+                    ctrl: true,
+                    ..plain
+                },
+                true,
+                true,
+                true
+            ),
+            CanvasWheelRoute::FontSize,
+            "Ctrl+Shift+wheel stays font size"
+        );
+    }
 
     #[test]
     fn ctrl_wheel_zooms_but_ctrl_shift_wheel_keeps_font_size() {
@@ -658,6 +786,43 @@ mod tests {
             }),
             -1
         );
+    }
+
+    #[test]
+    fn horizontal_scroll_and_a_bare_stop_over_a_loupe_stay_with_it() {
+        let mut input_state = make_test_input_state();
+        input_state
+            .boards
+            .active_frame_mut()
+            .add_shape(Shape::Spotlight {
+                cx: 200,
+                cy: 200,
+                rx: 60,
+                ry: 40,
+                magnification: 2.0,
+            });
+        let mut deadline = None;
+        let stop = AxisScroll {
+            stop: true,
+            ..AxisScroll::default()
+        };
+
+        for position in [(200, 200), (10, 10)] {
+            assert_eq!(
+                try_handle_spotlight_axis(
+                    &mut input_state,
+                    &TextMeasurer::default(),
+                    &mut deadline,
+                    position,
+                    stop,
+                    Some(wl_pointer::AxisSource::Finger),
+                    Instant::now(),
+                ),
+                position == (200, 200),
+                "a frame without vertical travel at {position:?}"
+            );
+        }
+        assert!(deadline.is_none());
     }
 
     #[test]
