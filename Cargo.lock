@@ -1886,7 +1886,7 @@ dependencies = [
 
 [[package]]
 name = "wayscriber"
-version = "0.9.32"
+version = "0.9.33"
 dependencies = [
  "anyhow",
  "cairo-rs",
@@ -1926,7 +1926,7 @@ dependencies = [
 
 [[package]]
 name = "wayscriber-configurator"
-version = "0.9.32"
+version = "0.9.33"
 dependencies = [
  "gtk4",
  "libadwaita",
