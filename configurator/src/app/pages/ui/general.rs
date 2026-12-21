@@ -97,6 +97,12 @@ pub(super) fn build(sender: &ComponentSender<ConfiguratorApp>) -> BuiltPage {
             |app| app.draft.ui_show_shape_size_readout,
             |value| Message::ToggleChanged(ToggleField::UiShowShapeSizeReadout, value),
         )
+        .switch_row(
+            tr("Scroll the window below"),
+            tr("Over a transparent board, the mouse wheel and touchpad scroll the window under the overlay instead of changing the stroke width. Alt+wheel still changes it."),
+            |app| app.draft.ui_scroll_passthrough,
+            |value| Message::ToggleChanged(ToggleField::UiScrollPassthrough, value),
+        )
         .entry_row(
             tr("Command palette toast (ms)"),
             |app| app.draft.ui_command_palette_toast_duration_ms.clone(),

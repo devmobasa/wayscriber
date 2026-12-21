@@ -345,6 +345,19 @@ fn config_draft_round_trips_automatic_onboarding_preference() {
 }
 
 #[test]
+fn config_draft_round_trips_scroll_passthrough() {
+    let config = Config::default();
+    let mut draft = ConfigDraft::from_config(&config);
+    assert!(!draft.ui_scroll_passthrough);
+
+    draft.set_toggle(ToggleField::UiScrollPassthrough, true);
+    let round_trip = draft
+        .to_config(&config)
+        .expect("scroll passthrough should round trip");
+    assert!(round_trip.ui.scroll_passthrough);
+}
+
+#[test]
 fn config_draft_round_trips_shape_size_readout_preference() {
     let mut config = Config::default();
     config.ui.show_shape_size_readout = false;

@@ -291,3 +291,114 @@ fn alt_text_drag_ends_through_the_real_pointer_release_handler() {
         }
     }
 }
+
+/// A press that reaches the compositor before it reads a wheel replay keeps the
+/// replay on the overlay under its implicit grab, so the frame comes back.
+#[test]
+fn a_press_racing_a_wheel_replay_keeps_the_width_and_the_passthrough() {
+    let mut config = Config::default();
+    config.ui.scroll_passthrough = true;
+    let mut fixture = HandlerFixture::new(config);
+    let pointer = fixture.enter_pointer(500, 400);
+    let width = fixture.state.input_state.thickness_for_active_tool();
+    let notch: [(u32, &[u32]); 3] = [(6, &[0]), (8, &[0, 1]), (4, &[0, 0, 15 * 256])];
+
+    // Three in a row once switched the passthrough off for the session.
+    for round in 0..3 {
+        fixture.pointer_frame(pointer, &notch);
+        fixture.pointer_frame(pointer, &[(3, &[1, 0, BTN_LEFT, 1])]);
+        let mut syncs = fixture.replay_syncs();
+        let end = syncs.pop().unwrap();
+        for start in syncs {
+            fixture.complete_callback(start);
+        }
+        fixture.pointer_frame(pointer, &[(2, &[0, 499 * 256, 400 * 256])]);
+        fixture.pointer_frame(pointer, &notch);
+        fixture.pointer_frame(pointer, &[(2, &[0, 500 * 256, 400 * 256])]);
+        fixture.complete_callback(end);
+        fixture.pointer_frame(pointer, &[(3, &[2, 0, BTN_LEFT, 0])]);
+
+        assert_eq!(
+            fixture.state.input_state.thickness_for_active_tool(),
+            width,
+            "round {round}: the echoed notch changed the stroke width"
+        );
+        let Some(Shape::Freehand { points, .. }) = fixture
+            .state
+            .input_state
+            .boards
+            .active_frame()
+            .shapes
+            .last()
+            .map(|shape| &shape.shape)
+        else {
+            panic!("round {round}: the click left no dot");
+        };
+        assert!(
+            points.iter().all(|point| *point == (500.0, 400.0)),
+            "round {round}: the replay's pixel step reached the stroke: {points:?}"
+        );
+    }
+
+    fixture.pointer_frame(pointer, &notch);
+    assert!(!fixture.replay_syncs().is_empty());
+}
+
+#[test]
+fn scroll_passthrough_off_binds_no_injector_the_compositor_offers() {
+    let mut fixture = HandlerFixture::new(Config::default());
+    let pointer = fixture.enter_pointer(500, 400);
+    let width = fixture.state.input_state.thickness_for_active_tool();
+
+    assert!(!fixture.state.wheel_replay.available());
+    fixture.pointer_frame(pointer, &[(6, &[0]), (8, &[0, 1]), (4, &[0, 0, 15 * 256])]);
+    assert_ne!(fixture.state.input_state.thickness_for_active_tool(), width);
+}
+
+/// A compositor that keeps pointer focus on an overlay with an empty input
+/// region sends every replay back to it.
+#[test]
+fn three_replays_in_a_row_that_keep_focus_switch_the_passthrough_off() {
+    let mut config = Config::default();
+    config.ui.scroll_passthrough = true;
+    let mut fixture = HandlerFixture::new(config);
+    let pointer = fixture.enter_pointer(500, 400);
+    let surface = fixture
+        .state
+        .surface
+        .wl_surface()
+        .unwrap()
+        .id()
+        .protocol_id();
+
+    // The third round moves focus below, which restarts the count.
+    for leaves in [false, false, true, false, false] {
+        replay_notch(&mut fixture, pointer, surface, leaves);
+    }
+    assert!(fixture.state.wheel_replay.available());
+
+    replay_notch(&mut fixture, pointer, surface, false);
+    assert!(!fixture.state.wheel_replay.available());
+    let width = fixture.state.input_state.thickness_for_active_tool();
+    fixture.pointer_frame(pointer, &[(6, &[0]), (8, &[0, 1]), (4, &[0, 0, 15 * 256])]);
+    assert_ne!(
+        fixture.state.input_state.thickness_for_active_tool(),
+        width,
+        "the wheel is the stroke width again"
+    );
+}
+
+fn replay_notch(fixture: &mut HandlerFixture, pointer: u32, surface: u32, leaves: bool) {
+    fixture.pointer_frame(pointer, &[(6, &[0]), (8, &[0, 1]), (4, &[0, 0, 15 * 256])]);
+    let mut syncs = fixture.replay_syncs();
+    let end = syncs.pop().unwrap();
+    for start in syncs {
+        fixture.complete_callback(start);
+    }
+
+    if leaves {
+        fixture.pointer_frame(pointer, &[(1, &[0, surface])]);
+        fixture.pointer_frame(pointer, &[(0, &[0, surface, 500 * 256, 400 * 256])]);
+    }
+    fixture.complete_callback(end);
+}

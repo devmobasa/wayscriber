@@ -80,6 +80,15 @@ fn capture_include_drawings_exists_in_json_schema() {
 }
 
 #[test]
+fn scroll_passthrough_exists_in_json_schema() {
+    let schema = Config::json_schema();
+    assert!(
+        schema_contains_path(&schema, "ui.scroll_passthrough"),
+        "schema missing scroll passthrough preference"
+    );
+}
+
+#[test]
 fn shape_size_readout_exists_in_json_schema() {
     let schema = Config::json_schema();
     assert!(
