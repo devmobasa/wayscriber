@@ -11,7 +11,7 @@ depends=(
     'wayland'
     'pango'
     'libxkbcommon'
-    'gcc-libs'
+    'libgcc'
     'glibc'
     'gtk4'
     'gtk4-layer-shell'

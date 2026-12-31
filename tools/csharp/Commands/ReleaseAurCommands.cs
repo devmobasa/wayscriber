@@ -503,7 +503,8 @@ internal static class ReleaseAurCommands
         text = Replace( text, @"(?m)^pkgrel=.*$", $"pkgrel={nextRelease}", "pkgrel" );
         text = Regex.Replace( text, @"(?m)^install=.*\n?", string.Empty );
         text = Regex.Replace( text, @"(?m)^\s*'git'\s*\n", string.Empty );
-        text = EnsureDependency( text, "libxkbcommon", "gcc-libs" );
+        text = MigrateGccLibs( text );
+        text = EnsureDependency( text, "libxkbcommon", "libgcc" );
         if ( channel == PackageChannels.Binary )
         {
             text = EnsureDependency( text, "gtk4", "wl-clipboard" );
@@ -518,7 +519,7 @@ internal static class ReleaseAurCommands
         }
         else
         {
-            text = EnsureDependency( text, "gtk4", channel == PackageChannels.Configurator ? "gcc-libs" : "wl-clipboard" );
+            text = EnsureDependency( text, "gtk4", channel == PackageChannels.Configurator ? "libgcc" : "wl-clipboard" );
             if ( channel == PackageChannels.Source )
             {
                 text = EnsureDependency( text, RepositoryNames.Gtk4LayerShell, "wl-clipboard" );
@@ -526,7 +527,7 @@ internal static class ReleaseAurCommands
 
             if ( channel == PackageChannels.Configurator )
             {
-                text = EnsureDependency( text, $"libadwaita>={VersionCommands.SupportedLibadwaitaFloor}", "gcc-libs" );
+                text = EnsureDependency( text, $"libadwaita>={VersionCommands.SupportedLibadwaitaFloor}", "libgcc" );
                 text = Replace( text, @"(?m)^pkgdesc=.*$", "pkgdesc='GUI configurator for wayscriber (GTK4/libadwaita)'", "pkgdesc" );
             }
             text = ReplaceArray( text, "source", "source=(\"wayscriber-$pkgver.tar.gz::https://github.com/devmobasa/wayscriber/archive/refs/tags/v$pkgver.tar.gz\")" );
@@ -556,7 +557,8 @@ internal static class ReleaseAurCommands
         text = SetSrcInfoField( text, "pkgrel", release.ToString( System.Globalization.CultureInfo.InvariantCulture ) );
         text = RemoveSrcInfoField( text, "install" );
         text = RemoveSrcInfoValue( text, "makedepends", Programs.Git );
-        text = EnsureSrcInfoDependency( text, "libxkbcommon", "gcc-libs" );
+        text = MigrateSrcInfoGccLibs( text );
+        text = EnsureSrcInfoDependency( text, "libxkbcommon", "libgcc" );
         if ( channel == PackageChannels.Binary )
         {
             text = EnsureSrcInfoDependency( text, "gtk4", "wl-clipboard" );
@@ -566,14 +568,14 @@ internal static class ReleaseAurCommands
         }
         else
         {
-            text = EnsureSrcInfoDependency( text, "gtk4", channel == PackageChannels.Configurator ? "gcc-libs" : "wl-clipboard" );
+            text = EnsureSrcInfoDependency( text, "gtk4", channel == PackageChannels.Configurator ? "libgcc" : "wl-clipboard" );
             if ( channel == PackageChannels.Source )
             {
                 text = EnsureSrcInfoDependency( text, RepositoryNames.Gtk4LayerShell, "wl-clipboard" );
             }
             if ( channel == PackageChannels.Configurator )
             {
-                text = EnsureSrcInfoDependency( text, $"libadwaita>={VersionCommands.SupportedLibadwaitaFloor}", "gcc-libs" );
+                text = EnsureSrcInfoDependency( text, $"libadwaita>={VersionCommands.SupportedLibadwaitaFloor}", "libgcc" );
                 text = SetSrcInfoField( text, "pkgdesc", "GUI configurator for wayscriber (GTK4/libadwaita)" );
             }
             text = SetSrcInfoField( text, "source", $"wayscriber-{version}.tar.gz::https://github.com/devmobasa/wayscriber/archive/refs/tags/v{version}.tar.gz" );
@@ -800,6 +802,16 @@ internal static class ReleaseAurCommands
         return new Regex( pattern ).Replace( text, $"    '{dependency}'\n$1", 1 );
     }
     private static string RemoveDependency( string text, string dependency ) => Regex.Replace( text, $@"(?m)^\s*'{Regex.Escape( dependency )}'\s*\n", string.Empty );
+
+    private static string MigrateGccLibs( string text ) =>
+        Regex.IsMatch( text, @"(?m)^\s*'libgcc'\s*$" )
+            ? RemoveDependency( text, "gcc-libs" )
+            : Regex.Replace( text, @"(?m)^(\s*)'gcc-libs'\s*$", "$1'libgcc'" );
+
+    private static string MigrateSrcInfoGccLibs( string text ) =>
+        Regex.IsMatch( text, @"(?m)^\s*depends = libgcc\s*$" )
+            ? RemoveSrcInfoValue( text, "depends", "gcc-libs" )
+            : Regex.Replace( text, @"(?m)^(\s*)depends = gcc-libs\s*$", "$1depends = libgcc" );
     private static string PackageName( string channel )
     {
         var packageName = channel switch

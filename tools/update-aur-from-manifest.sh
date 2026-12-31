@@ -508,13 +508,27 @@ validate_wayscriber_desktop_assets() {
     return 1
 }
 
+replace_gcc_libs_dependency() {
+    if grep -Eq "^[[:space:]]*'libgcc'[[:space:]]*$" PKGBUILD; then
+        remove_pkgbuild_array_item PKGBUILD gcc-libs
+    else
+        sed -i "s/^\([[:space:]]*\)'gcc-libs'[[:space:]]*$/\1'libgcc'/" PKGBUILD
+    fi
+
+    if grep -Eq "^[[:space:]]*depends = libgcc$" .SRCINFO; then
+        remove_srcinfo_field_value .SRCINFO depends gcc-libs
+    else
+        sed -i "s/^\([[:space:]]*\)depends = gcc-libs$/\1depends = libgcc/" .SRCINFO
+    fi
+}
+
 ensure_libxkbcommon_dependency() {
     if ! grep -Eq "^[[:space:]]*'libxkbcommon'[[:space:]]*$" PKGBUILD; then
-        sed -i "/^[[:space:]]*'gcc-libs'/i\\    'libxkbcommon'" PKGBUILD
+        sed -i "/^[[:space:]]*'libgcc'/i\\    'libxkbcommon'" PKGBUILD
     fi
 
     if ! grep -Eq "^[[:space:]]*depends = libxkbcommon$" .SRCINFO; then
-        sed -i "/^[[:space:]]*depends = gcc-libs/i\\\tdepends = libxkbcommon" .SRCINFO
+        sed -i "/^[[:space:]]*depends = libgcc/i\\\tdepends = libxkbcommon" .SRCINFO
     fi
 }
 
@@ -672,6 +686,7 @@ update_bin() {
 
     pushd "$dir" >/dev/null
     remove_install_hook "wayscriber-bin.install"
+    replace_gcc_libs_dependency
     ensure_libxkbcommon_dependency
     ensure_runtime_dependency gtk4
     # The release tarball embeds gtk4-layer-shell. Keep this prebuilt recipe
@@ -706,6 +721,7 @@ update_source() {
     remove_install_hook "wayscriber.install"
     remove_pkgbuild_array_item PKGBUILD git
     remove_srcinfo_field_value .SRCINFO makedepends git
+    replace_gcc_libs_dependency
     ensure_libxkbcommon_dependency
     ensure_runtime_dependency gtk4
     ensure_runtime_dependency gtk4-layer-shell
@@ -738,9 +754,10 @@ update_configurator() {
 
     remove_pkgbuild_array_item PKGBUILD git
     remove_srcinfo_field_value .SRCINFO makedepends git
+    replace_gcc_libs_dependency
     ensure_libxkbcommon_dependency
-    ensure_runtime_dependency gtk4 gcc-libs
-    ensure_runtime_dependency 'libadwaita>=1.4' gcc-libs
+    ensure_runtime_dependency gtk4 libgcc
+    ensure_runtime_dependency 'libadwaita>=1.4' libgcc
     replace_line PKGBUILD '^pkgver=.*' "pkgver=${VERSION}"
     replace_line PKGBUILD '^pkgrel=.*' "pkgrel=${pkgrel}"
     replace_line PKGBUILD '^pkgdesc=.*' "pkgdesc='GUI configurator for wayscriber (GTK4/libadwaita)'"

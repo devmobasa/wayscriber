@@ -1368,7 +1368,7 @@ AUR_LATE_SOURCE_HEAD="$(git -C "${AUR_LATE_SOURCE}" rev-parse HEAD)"
 sed -i "/'gcc-libs'/d" "${AUR_LATE_CONFIG}/PKGBUILD"
 sed -i '/depends = gcc-libs/d' "${AUR_LATE_CONFIG}/.SRCINFO"
 AUR_TEST_GIT_LOG="${AUR_PUSH_LOG}" expect_aur_failure \
-    "missing dependency anchor 'gcc-libs'" "${WORK_DIR}" \
+    "missing dependency anchor 'libgcc'" "${WORK_DIR}" \
     --source-dir aur-late-source \
     --bin-dir missing-bin \
     --config-dir aur-late-config \

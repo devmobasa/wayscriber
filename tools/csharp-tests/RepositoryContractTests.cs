@@ -305,6 +305,10 @@ pkgname = wayscriber
         Assert.Contains( "\tpkgver = 9.9.9", srcinfo );
         Assert.Contains( "\tpkgrel = 2", srcinfo );
         Assert.Contains( "\tdepends = gtk4-layer-shell", srcinfo );
+        Assert.Contains( "    'libgcc'", pkgbuild );
+        Assert.Contains( "\tdepends = libgcc", srcinfo );
+        Assert.DoesNotContain( "gcc-libs", pkgbuild );
+        Assert.DoesNotContain( "gcc-libs", srcinfo );
         Assert.DoesNotContain( "makedepends = git", srcinfo );
         Assert.DoesNotContain( "install = ", srcinfo );
         Assert.False( File.Exists( Path.Combine( source, "wayscriber.install" ) ) );
