@@ -1,5 +1,5 @@
 #!/usr/bin/env -S dotnet run --disable-build-servers --file
-#:package YamlDotNet@16.3.0
+#:package YamlDotNet@18.1.2
 #:include csharp/includes.cs
 
 using Wayscriber.Tools;
