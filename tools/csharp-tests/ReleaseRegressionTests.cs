@@ -90,7 +90,7 @@ release_manifest() {
     }
 
     [Fact]
-    public async Task ConfiguratorUpdateUsesTheGccLibsDependencyAnchor( )
+    public async Task ConfiguratorUpdateMigratesGccLibsToLibgccAndUsesItAsAnchor( )
     {
         using var fixture = new TemporaryDirectory( "wayscriber-configurator-aur-test" );
         var configurator = Path.Combine( fixture.Path, "configurator" );
@@ -108,8 +108,12 @@ release_manifest() {
         var sourceInfo = File.ReadAllText( Path.Combine( configurator, RepositoryNames.SourceInfoFile ) );
         Assert.Contains( "    'gtk4'", packageBuild, StringComparison.Ordinal );
         Assert.Contains( "\tdepends = gtk4", sourceInfo, StringComparison.Ordinal );
-        Assert.True( packageBuild.IndexOf( "    'gtk4'", StringComparison.Ordinal ) < packageBuild.IndexOf( "    'gcc-libs'", StringComparison.Ordinal ) );
-        Assert.True( sourceInfo.IndexOf( "\tdepends = gtk4", StringComparison.Ordinal ) < sourceInfo.IndexOf( "\tdepends = gcc-libs", StringComparison.Ordinal ) );
+        Assert.Contains( "    'libgcc'", packageBuild, StringComparison.Ordinal );
+        Assert.Contains( "\tdepends = libgcc", sourceInfo, StringComparison.Ordinal );
+        Assert.DoesNotContain( "gcc-libs", packageBuild, StringComparison.Ordinal );
+        Assert.DoesNotContain( "gcc-libs", sourceInfo, StringComparison.Ordinal );
+        Assert.True( packageBuild.IndexOf( "    'gtk4'", StringComparison.Ordinal ) < packageBuild.IndexOf( "    'libgcc'", StringComparison.Ordinal ) );
+        Assert.True( sourceInfo.IndexOf( "\tdepends = gtk4", StringComparison.Ordinal ) < sourceInfo.IndexOf( "\tdepends = libgcc", StringComparison.Ordinal ) );
         Assert.DoesNotContain( "wl-clipboard", packageBuild, StringComparison.Ordinal );
         Assert.DoesNotContain( "wl-clipboard", sourceInfo, StringComparison.Ordinal );
     }

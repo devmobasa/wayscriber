@@ -31,7 +31,7 @@ internal static partial class VersionCommands
         ("packaging/PKGBUILD libadwaita floor", PackageBuildPath, @"^\s*'libadwaita>=([0-9]+\.[0-9]+)'\s*$"),
         ("packaging/.SRCINFO libadwaita floor", SourceInfoPath, @"^\s*depends = libadwaita>=([0-9]+\.[0-9]+)\s*$"),
         ("AUR updater generated libadwaita floor", ShellAurUpdater,
-            @"^\s*ensure_runtime_dependency 'libadwaita>=([0-9]+\.[0-9]+)' gcc-libs\s*$"),
+            @"^\s*ensure_runtime_dependency 'libadwaita>=([0-9]+\.[0-9]+)' libgcc\s*$"),
         ("AUR updater PKGBUILD validation floor", ShellAurUpdater,
             @"^\s*&& grep -Eq ""[^""\n]*libadwaita>=([0-9]+\.[0-9]+)[^""\n]*"" PKGBUILD"),
         ("AUR updater .SRCINFO validation floor", ShellAurUpdater,

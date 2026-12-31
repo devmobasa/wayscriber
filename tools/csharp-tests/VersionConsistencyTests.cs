@@ -83,14 +83,14 @@ public sealed class VersionConsistencyTests
     [InlineData( "packaging/.SRCINFO", "depends = libadwaita>=1.4", "depends = libadwaita>=1.5",
         "packaging/.SRCINFO libadwaita floor: expected 1.4, got 1.5" )]
     // The standalone AUR updater generates and validates recipes with its own literal floor.
-    [InlineData( ShellAurUpdater, "ensure_runtime_dependency 'libadwaita>=1.4' gcc-libs",
-        "ensure_runtime_dependency 'libadwaita>=1.5' gcc-libs", "AUR updater generated libadwaita floor: expected 1.4, got 1.5" )]
+    [InlineData( ShellAurUpdater, "ensure_runtime_dependency 'libadwaita>=1.4' libgcc",
+        "ensure_runtime_dependency 'libadwaita>=1.5' libgcc", "AUR updater generated libadwaita floor: expected 1.4, got 1.5" )]
     [InlineData( ShellAurUpdater, """'libadwaita>=1.4'[[:space:]]*$" PKGBUILD""", """'libadwaita>=1.5'[[:space:]]*$" PKGBUILD""",
         "AUR updater PKGBUILD validation floor: expected 1.4, got 1.5" )]
     [InlineData( ShellAurUpdater, "depends = libadwaita>=1.4' .SRCINFO", "depends = libadwaita>=1.5' .SRCINFO",
         "AUR updater .SRCINFO validation floor: expected 1.4, got 1.5" )]
-    [InlineData( ShellAurUpdater, "    ensure_runtime_dependency 'libadwaita>=1.4' gcc-libs\n",
-        "    ensure_runtime_dependency 'libadwaita>=1.4' gcc-libs\n    ensure_runtime_dependency 'libadwaita>=1.4' gcc-libs\n",
+    [InlineData( ShellAurUpdater, "    ensure_runtime_dependency 'libadwaita>=1.4' libgcc\n",
+        "    ensure_runtime_dependency 'libadwaita>=1.4' libgcc\n    ensure_runtime_dependency 'libadwaita>=1.4' libgcc\n",
         "AUR updater generated libadwaita floor: expected one libadwaita floor, found 2" )]
     // The package job's runner defines the binary ABI and needs a reviewed floor contract.
     [InlineData( ReleaseWorkflow, PackageRunner, "    runs-on: ubuntu-26.04",

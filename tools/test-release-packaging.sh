@@ -946,6 +946,10 @@ bash "${REPO_ROOT}/tools/update-aur-from-manifest.sh" \
 
 assert_contains "${AUR_BIN_DIR}/PKGBUILD" "'gtk4'"
 assert_contains "${AUR_BIN_DIR}/.SRCINFO" "depends = gtk4"
+assert_contains "${AUR_BIN_DIR}/PKGBUILD" "'libgcc'"
+assert_contains "${AUR_BIN_DIR}/.SRCINFO" "depends = libgcc"
+assert_not_contains "${AUR_BIN_DIR}/PKGBUILD" "'gcc-libs'"
+assert_not_contains "${AUR_BIN_DIR}/.SRCINFO" "depends = gcc-libs"
 assert_not_contains "${AUR_BIN_DIR}/PKGBUILD" "'gtk4-layer-shell'"
 assert_not_contains "${AUR_BIN_DIR}/.SRCINFO" "depends = gtk4-layer-shell"
 assert_contains "${AUR_BIN_DIR}/PKGBUILD" 'install -Dm644 "${srcdir_tmp}/usr/share/licenses/wayscriber/LICENSE.gtk4-layer-shell" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.gtk4-layer-shell"'
@@ -954,6 +958,10 @@ assert_contains "${AUR_BIN_DIR}/PKGBUILD" 'install -Dm644 "${srcdir_tmp}/usr/sha
     exit 1
 }
 
+assert_contains "${REPO_ROOT}/packaging/PKGBUILD" "'libgcc'"
+assert_contains "${REPO_ROOT}/packaging/.SRCINFO" "depends = libgcc"
+assert_not_contains "${REPO_ROOT}/packaging/PKGBUILD" "'gcc-libs'"
+assert_not_contains "${REPO_ROOT}/packaging/.SRCINFO" "depends = gcc-libs"
 assert_contains "${REPO_ROOT}/packaging/PKGBUILD" "'gtk4-layer-shell'"
 assert_contains "${REPO_ROOT}/packaging/.SRCINFO" "depends = gtk4-layer-shell"
 assert_contains "${REPO_ROOT}/packaging/PKGBUILD" "'libadwaita>=1.4'"
@@ -1217,6 +1225,10 @@ run_aur_updater "${WORK_DIR}" \
     --source-sha256 "${AUR_SOURCE_SHA}" >/dev/null
 assert_contains "${AUR_SOURCE_HOTFIX}/PKGBUILD" "pkgrel=4"
 assert_contains "${AUR_SOURCE_HOTFIX}/.SRCINFO" "pkgrel = 4"
+assert_contains "${AUR_SOURCE_HOTFIX}/PKGBUILD" "'libgcc'"
+assert_contains "${AUR_SOURCE_HOTFIX}/.SRCINFO" "depends = libgcc"
+assert_not_contains "${AUR_SOURCE_HOTFIX}/PKGBUILD" "'gcc-libs'"
+assert_not_contains "${AUR_SOURCE_HOTFIX}/.SRCINFO" "depends = gcc-libs"
 
 AUR_CONFIG_HOTFIX="${WORK_DIR}/aur-config-hotfix"
 write_configurator_clone "${AUR_CONFIG_HOTFIX}" 9.9.9 3
@@ -1231,11 +1243,15 @@ assert_contains "${AUR_CONFIG_HOTFIX}/PKGBUILD" \
     "pkgdesc='GUI configurator for wayscriber (GTK4/libadwaita)'"
 assert_contains "${AUR_CONFIG_HOTFIX}/PKGBUILD" "'gtk4'"
 assert_contains "${AUR_CONFIG_HOTFIX}/PKGBUILD" "'libadwaita>=1.4'"
+assert_contains "${AUR_CONFIG_HOTFIX}/PKGBUILD" "'libgcc'"
+assert_not_contains "${AUR_CONFIG_HOTFIX}/PKGBUILD" "'gcc-libs'"
 assert_not_contains "${AUR_CONFIG_HOTFIX}/PKGBUILD" "(Iced)"
 assert_contains "${AUR_CONFIG_HOTFIX}/.SRCINFO" \
     "pkgdesc = GUI configurator for wayscriber (GTK4/libadwaita)"
 assert_contains "${AUR_CONFIG_HOTFIX}/.SRCINFO" "depends = gtk4"
 assert_contains "${AUR_CONFIG_HOTFIX}/.SRCINFO" "depends = libadwaita>=1.4"
+assert_contains "${AUR_CONFIG_HOTFIX}/.SRCINFO" "depends = libgcc"
+assert_not_contains "${AUR_CONFIG_HOTFIX}/.SRCINFO" "depends = gcc-libs"
 assert_not_contains "${AUR_CONFIG_HOTFIX}/.SRCINFO" "(Iced)"
 assert_contains "${AUR_CONFIG_HOTFIX}/PKGBUILD" \
     'packaging/wayscriber-configurator.desktop'
@@ -1368,7 +1384,7 @@ AUR_LATE_SOURCE_HEAD="$(git -C "${AUR_LATE_SOURCE}" rev-parse HEAD)"
 sed -i "/'gcc-libs'/d" "${AUR_LATE_CONFIG}/PKGBUILD"
 sed -i '/depends = gcc-libs/d' "${AUR_LATE_CONFIG}/.SRCINFO"
 AUR_TEST_GIT_LOG="${AUR_PUSH_LOG}" expect_aur_failure \
-    "missing dependency anchor 'gcc-libs'" "${WORK_DIR}" \
+    "missing dependency anchor 'libgcc'" "${WORK_DIR}" \
     --source-dir aur-late-source \
     --bin-dir missing-bin \
     --config-dir aur-late-config \
